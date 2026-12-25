@@ -43,5 +43,6 @@ class ModelResponse(BaseModel):
     bounding_box_max: list[float] | None = None
     dimensions: list[float] | None = None
     error_message: str | None = None
+    scene_config: dict | None = None
     created_at: datetime
     updated_at: datetime

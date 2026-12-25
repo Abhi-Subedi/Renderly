@@ -50,3 +50,7 @@ class ModelAsset(UuidPkMixin, TimestampMixin, Base):
     bounding_box_max: Mapped[list | None] = mapped_column(JsonType, nullable=True)
     dimensions: Mapped[list | None] = mapped_column(JsonType, nullable=True)
     error_message: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+    # Stage 3: saved shared SceneConfig + last prepared scene for this model.
+    scene_config: Mapped[dict | None] = mapped_column(JsonType, nullable=True)
+    prepared_scene: Mapped[dict | None] = mapped_column(JsonType, nullable=True)

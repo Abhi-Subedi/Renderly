@@ -204,6 +204,53 @@ async def test_celery_task_wrapper_runs_twice(stage2, tmp_path, monkeypatch):
     assert get_storage().exists(asset.storage_key)
 
 
+async def test_scene_preparation_endpoint_persists_config(stage2):
+    client, _maker = stage2
+    project_id = await _create_project(client)
+    upload = await _upload(client, project_id, "chair.glb", make_glb(), "model/gltf-binary")
+    model_id = upload.json()["id"]
+
+    payload = {"orientation": {"euler_deg": [0, 90, 0]}}  # yaw 90°: dims [1,2,3] → [3,2,1]
+    prepared = await client.post(f"/api/v1/models/{model_id}/scene-preparation", json=payload)
+    assert prepared.status_code == 200
+    body = prepared.json()
+    assert body["dimensions"] == [3.0, 2.0, 1.0]
+    assert body["config"]["version"] == 1
+    assert body["camera"]["type"] == "perspective"
+
+    # GET /scene recomputes from the saved config.
+    scene = await client.get(f"/api/v1/models/{model_id}/scene")
+    assert scene.status_code == 200
+    assert scene.json()["dimensions"] == [3.0, 2.0, 1.0]
+
+    # And the saved config is visible on the model resource.
+    model = await client.get(f"/api/v1/models/{model_id}")
+    assert model.json()["scene_config"]["orientation"]["euler_deg"] == [0, 90, 0]
+
+
+async def test_scene_endpoint_unauthorized_returns_404(stage2):
+    from sqlalchemy import update as sa_update
+
+    client, maker = stage2
+    project_id = await _create_project(client)
+    upload = await _upload(client, project_id, "chair.glb", make_glb(), "model/gltf-binary")
+    model_id = upload.json()["id"]
+
+    async with maker() as session:
+        other = User(email="scene-other@example.com")
+        session.add(other)
+        await session.flush()
+        await session.execute(
+            sa_update(ModelAsset).where(ModelAsset.id == UUID(model_id)).values(user_id=other.id)
+        )
+        await session.commit()
+
+    assert (await client.get(f"/api/v1/models/{model_id}/scene")).status_code == 404
+    assert (
+        await client.post(f"/api/v1/models/{model_id}/scene-preparation", json={})
+    ).status_code == 404
+
+
 async def test_delete_model_removes_row_and_file(stage2):
     client, _maker = stage2
     project_id = await _create_project(client)

@@ -28,7 +28,9 @@ from app.api.v1.schemas import ModelResponse
 from app.core.config import get_settings
 from app.db.session import get_db_session, get_sessionmaker_dep
 from app.models.model_asset import ModelAsset
+from app.schemas.scene import PreparedScene, SceneConfig, default_scene_config
 from app.services.model_processing import ModelValidationError, extract_metadata
+from app.services.scene_preparation import prepare_scene
 from app.services.users import get_or_create_stub_user
 from app.storage import get_storage
 
@@ -164,6 +166,37 @@ async def get_model_content(
         media_type=asset.content_type,
         headers={"Content-Disposition": f'inline; filename="{asset.original_filename}"'},
     )
+
+
+@router.get("/{model_id}/scene", response_model=PreparedScene)
+async def get_model_scene(
+    model_id: UUID, db: AsyncSession = Depends(get_db_session)
+) -> PreparedScene:
+    """Prepared scene for the saved config (or defaults). Read-only."""
+    asset = await get_owned_model(db, model_id)
+    config = SceneConfig(**asset.scene_config) if asset.scene_config else default_scene_config()
+    try:
+        return prepare_scene(asset.id, asset.bounding_box_min, asset.bounding_box_max, config)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.post("/{model_id}/scene-preparation", response_model=PreparedScene)
+async def save_model_scene(
+    model_id: UUID,
+    config: SceneConfig,
+    db: AsyncSession = Depends(get_db_session),
+) -> PreparedScene:
+    """Validate + persist a SceneConfig and its prepared scene (Stage 3)."""
+    asset = await get_owned_model(db, model_id)
+    try:
+        prepared = prepare_scene(asset.id, asset.bounding_box_min, asset.bounding_box_max, config)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    asset.scene_config = config.model_dump(mode="json")
+    asset.prepared_scene = prepared.model_dump(mode="json")
+    await db.commit()
+    return prepared
 
 
 @router.delete("/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
