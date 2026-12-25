@@ -101,6 +101,36 @@ services:
     command: >
       celery -A app.worker.celery_app worker --loglevel=INFO --queues=system,preparation
 
+  blender-worker:
+    build:
+      context: .
+      dockerfile: workers/blender/Dockerfile
+    # Dedicated Celery worker for the `rendering` queue (Stage 4). It runs
+    # Blender as an isolated headless subprocess with a scrubbed env.
+    # Resource limits keep untrusted models from starving the host.
+    mem_limit: 4g
+    pids_limit: 256
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-renderly}:${POSTGRES_PASSWORD:-renderly_dev_password}@postgres:5432/${POSTGRES_DB:-renderly}
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      STORAGE_LOCAL_ROOT: /app/storage-data
+      BLENDER_SCRIPT_PATH: /app/workers/blender/render.py
+      RENDER_WORK_ROOT: /tmp/renderly-renders
+      RENDER_TIMEOUT_SECONDS: ${RENDER_TIMEOUT_SECONDS:-600}
+    volumes:
+      - storage_data:/app/storage-data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+    command: >
+      celery -A app.worker.celery_app worker --loglevel=INFO
+      --queues=rendering --concurrency=1
+
   web:
     build:
       context: ./apps/web
