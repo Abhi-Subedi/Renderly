@@ -8,7 +8,6 @@ import {
   Loader2,
   Maximize2,
   RotateCcw,
-  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -17,9 +16,18 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { deleteModel, getProject, listProjectModels, modelContentUrl, type ModelAsset } from "@/lib/api";
+import {
+  deleteModel,
+  getProject,
+  listProjectModels,
+  modelContentUrl,
+  saveScenePreparation,
+  type ModelAsset,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { formatBytes, uploadModelFile, validateModelFile } from "@/lib/upload";
+import { SceneControls } from "@/features/scene/scene-controls";
+import { defaultSceneConfig, type SceneConfig } from "@/features/scene/scene-config";
 import { formatDimensions } from "@/features/viewer/viewer-math";
 import { useViewerStore } from "@/features/viewer/viewer-store";
 
@@ -57,7 +65,11 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [sceneConfig, setSceneConfig] = useState<SceneConfig>(() => defaultSceneConfig());
+  const [sceneSaving, setSceneSaving] = useState(false);
+  const [sceneNotice, setSceneNotice] = useState<string | null>(null);
   const requestFit = useViewerStore((s) => s.requestFit);
+  const requestAngle = useViewerStore((s) => s.requestAngle);
   const requestReset = useViewerStore((s) => s.requestReset);
 
   const projectQuery = useQuery({
@@ -74,6 +86,33 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
   const selected = models.find((m) => m.id === selectedId) ?? models[0];
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Restore the selected model's saved scene config (or defaults) on switch.
+  useEffect(() => {
+    if (selected?.scene_config && selected.scene_config.version === 1) {
+      setSceneConfig({ ...defaultSceneConfig(), ...selected.scene_config });
+    } else {
+      setSceneConfig(defaultSceneConfig());
+    }
+    setSceneNotice(null);
+    // Only on model switch, not on every poll refetch of the same model.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id]);
+
+  async function handleSaveScene() {
+    if (!selected || selected.status !== "ready") return;
+    setSceneSaving(true);
+    setSceneNotice(null);
+    try {
+      await saveScenePreparation(selected.id, sceneConfig);
+      setSceneNotice("Scene saved for this model.");
+      void queryClient.invalidateQueries({ queryKey: ["models", projectId] });
+    } catch (error) {
+      setSceneNotice(error instanceof Error ? `Save failed: ${error.message}` : "Save failed.");
+    } finally {
+      setSceneSaving(false);
+    }
+  }
 
   const deleteMutation = useMutation({
     mutationFn: (modelId: string) => deleteModel(modelId),
@@ -313,22 +352,30 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
                 <p className="max-w-sm text-sm text-red-300">{selected.error_message}</p>
               </div>
             ) : (
-              <ModelViewer key={selected.id} url={modelContentUrl(selected.id)} />
+              <ModelViewer
+                key={selected.id}
+                url={modelContentUrl(selected.id)}
+                config={sceneConfig}
+              />
             )}
           </div>
         </section>
 
-        {/* Right: settings placeholder + processed details */}
-        <section aria-label="Settings and model details" className="flex flex-col gap-4">
-          <div className="rounded-xl border border-border p-4">
-            <h2 className="flex items-center gap-2 text-sm font-medium">
-              <SlidersHorizontal className="size-4" /> Settings
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Scene and rendering presets arrive in Stage 5. Automatic scene
-              preparation arrives in Stage 3.
-            </p>
-          </div>
+        {/* Right: scene controls (Stage 3) + processed details */}
+        <section aria-label="Scene controls and model details" className="flex flex-col gap-4">
+          <SceneControls
+            config={sceneConfig}
+            onConfigChange={setSceneConfig}
+            onAngle={requestAngle}
+            onReset={() => {
+              setSceneConfig(defaultSceneConfig());
+              requestReset();
+            }}
+            onSave={() => void handleSaveScene()}
+            saving={sceneSaving}
+            disabled={selected?.status !== "ready"}
+          />
+          {sceneNotice && <p className="px-1 text-xs text-muted-foreground">{sceneNotice}</p>}
           <div className="rounded-xl border border-border p-4">
             <h2 className="text-sm font-medium">Model details</h2>
             {selected ? (

@@ -1,3 +1,5 @@
+import type { SceneConfig } from "@/features/scene/scene-config";
+
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
@@ -29,6 +31,7 @@ export interface ModelAsset {
   bounding_box_max: number[] | null;
   dimensions: number[] | null;
   error_message: string | null;
+  scene_config: SceneConfig | null;
   created_at: string;
   updated_at: string;
 }
@@ -83,6 +86,29 @@ export function getModel(modelId: string): Promise<ModelAsset> {
 
 export function deleteModel(modelId: string): Promise<void> {
   return apiFetch<void>(`/api/v1/models/${modelId}`, { method: "DELETE" });
+}
+
+export interface PreparedScene {
+  model_id: string;
+  config: SceneConfig;
+  center: number[];
+  size: number[];
+  dimensions: number[];
+  bounding_box_min: number[];
+  bounding_box_max: number[];
+  ground_y: number;
+}
+
+/** Persist + validate a SceneConfig for a model (Stage 3 endpoint). */
+export function saveScenePreparation(
+  modelId: string,
+  config: SceneConfig,
+): Promise<PreparedScene> {
+  return apiFetch<PreparedScene>(`/api/v1/models/${modelId}/scene-preparation`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
 }
 
 export function modelContentUrl(modelId: string): string {
