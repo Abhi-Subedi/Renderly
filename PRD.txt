@@ -1,0 +1,1529 @@
+# RENDERLY
+## Product Requirements Document (PRD)
+
+**Version:** 1.0  
+**Status:** Initial Product Specification  
+**Product Category:** 3D Rendering SaaS Platform  
+**Platform:** Web Application  
+**Working Tagline:** Your 3D Model. Your Photoshoot. Zero Complexity.
+
+---
+
+# 1. Executive Summary
+
+## 1.1 Product Overview
+
+Renderly is a cloud-based 3D rendering platform that allows users to upload existing 3D models and transform them into professional-quality product images without requiring knowledge of complex 3D software such as Blender.
+
+The platform simplifies the entire rendering process through automated scene preparation, intelligent camera positioning, professional lighting configurations, customizable rendering presets, AI-powered scene assistance, and automated image generation.
+
+Users should be able to upload a 3D model, select a desired visual style, generate multiple high-quality images, and download the results through a simple and intuitive interface.
+
+Renderly will eventually expand into a complete 3D visualization platform with:
+
+- Automated 3D rendering.
+- Multi-angle image generation.
+- Professional rendering presets.
+- AI scene assistant.
+- AI background generation.
+- Interactive 360-degree product visualization.
+- Developer API.
+- Project management and reusable rendering configurations.
+
+## 1.2 Product Vision
+
+Become the easiest platform for converting existing 3D models into professional visual content.
+
+## 1.3 Problem Statement
+
+Creating professional 3D product images currently requires users to understand:
+
+- 3D modeling software.
+- Camera positioning.
+- Lighting configuration.
+- Materials and textures.
+- Scene composition.
+- Rendering engines.
+- Image export settings.
+
+Many people already possess 3D models but lack the technical skills or time required to produce professional renders.
+
+Renderly eliminates this complexity by automating the rendering workflow.
+
+## 1.4 Product Goals
+
+1. Make professional 3D rendering accessible to non-technical users.
+2. Reduce the time required to create product images.
+3. Automate camera, lighting, and scene configuration.
+4. Generate multiple consistent product images from one model.
+5. Provide AI-assisted customization.
+6. Build a scalable rendering infrastructure.
+7. Establish a monetizable SaaS business.
+
+## 1.5 Non-Goals
+
+Renderly is not initially intended to:
+
+- Replace professional 3D modeling software.
+- Provide advanced mesh sculpting.
+- Become a complete CAD application.
+- Provide unrestricted manual 3D animation editing.
+- Generate arbitrary AI images unrelated to uploaded models.
+
+The focus is rendering existing 3D assets, not creating the underlying 3D geometry.
+
+---
+
+# 2. Target Audience
+
+## 2.1 Primary Users
+
+### E-commerce Sellers
+Need professional product images for online stores, advertisements, and product catalogs.
+
+### 3D Model Creators
+Need to showcase existing models through attractive portfolio images.
+
+### Product Designers
+Need to visualize products without manually configuring complex rendering scenes.
+
+### Small Businesses
+Need affordable product photography without hiring professional 3D artists.
+
+## 2.2 Secondary Users
+
+- Architects.
+- Interior designers.
+- Game asset creators.
+- Marketing agencies.
+- 3D studios.
+- Developers integrating rendering into their applications.
+
+---
+
+# 3. Core Product Features
+
+## FEATURE 01: Automatic 3D Rendering
+
+**Priority:** P0 — Critical
+
+### Description
+
+Automatically prepare uploaded 3D models for professional rendering without requiring users to configure complicated 3D settings.
+
+### Functional Requirements
+
+FR-001: Users must be able to upload supported 3D models.
+
+FR-002: The system must validate uploaded files before processing.
+
+FR-003: The system must identify the model's bounding box and dimensions.
+
+FR-004: The system must automatically calculate the model's center point.
+
+FR-005: The system must determine an appropriate camera distance and framing.
+
+FR-006: The system must apply default professional lighting.
+
+FR-007: The system must configure shadows and scene composition.
+
+FR-008: The system must generate a preview before final rendering.
+
+FR-009: Users must be able to adjust camera angle, zoom, lighting, and background settings.
+
+FR-010: Users must be able to render and download images.
+
+### Automatic Scene Preparation Pipeline
+
+1. Upload model.
+2. Validate file.
+3. Parse model geometry.
+4. Extract dimensions.
+5. Detect model orientation.
+6. Calculate bounding box.
+7. Center the model.
+8. Configure camera.
+9. Apply lighting preset.
+10. Configure shadows.
+11. Generate preview.
+12. Submit final rendering job.
+
+### Important Technical Considerations
+
+Automatic orientation detection should use geometry heuristics and configurable assumptions. It must not assume that every model has a universal forward or upward axis.
+
+Models with ambiguous orientation should allow users to correct the orientation manually.
+
+### Acceptance Criteria
+
+- A valid supported model can be uploaded.
+- The model appears correctly in the viewer.
+- The initial camera framing includes the entire object.
+- Default lighting produces a usable preview.
+- The user can adjust basic scene settings.
+- A final image can be generated and downloaded.
+
+---
+
+## FEATURE 02: Multi-Angle Image Generation
+
+**Priority:** P0 — Critical
+
+### Description
+
+Allow users to generate multiple images of the same 3D model from different camera positions in one operation.
+
+### Default Camera Presets
+
+- Front view.
+- Back view.
+- Left view.
+- Right view.
+- Top view.
+- Bottom view.
+- Three-quarter front view.
+- Three-quarter rear view.
+- Custom camera view.
+
+### Functional Requirements
+
+FR-011: Users must be able to select multiple camera angles.
+
+FR-012: Users must be able to generate all selected views in one batch.
+
+FR-013: All images must use consistent model geometry and material configurations.
+
+FR-014: Lighting and scene settings must remain consistent unless intentionally changed.
+
+FR-015: Users must be able to preview individual images.
+
+FR-016: Users must be able to download individual images.
+
+FR-017: Users must be able to download all generated images in a ZIP archive.
+
+FR-018: Failed camera renders must not invalidate successful renders.
+
+### Advanced Capability
+
+Support reusable camera collections.
+
+Example:
+
+An ecommerce photography collection might include:
+
+- Main product image.
+- Front image.
+- Side image.
+- Rear image.
+- Detail image.
+- Top image.
+
+### Acceptance Criteria
+
+A user can select six camera angles and submit one rendering request. The system produces six independently accessible render results, with individual success and failure states.
+
+---
+
+## FEATURE 03: Professional Rendering Presets
+
+**Priority:** P0 — Critical
+
+### Description
+
+Provide professionally configured rendering environments so users can achieve attractive results without manually configuring lighting and composition.
+
+### Initial Preset Categories
+
+1. Studio.
+2. Luxury.
+3. Minimal.
+4. Cinematic.
+5. Ecommerce.
+6. Lifestyle.
+7. Product Advertisement.
+8. Dark Studio.
+9. Soft Natural Lighting.
+10. Premium Showcase.
+
+### Preset Configuration
+
+Every preset should define:
+
+- Lighting configuration.
+- Background configuration.
+- Camera defaults.
+- Shadow settings.
+- Ground plane settings.
+- Environment settings.
+- Color management.
+- Render quality defaults.
+- Optional post-processing settings.
+
+### Functional Requirements
+
+FR-019: Users must be able to browse available presets.
+
+FR-020: Presets must have visual preview thumbnails.
+
+FR-021: Users must be able to apply a preset to their current model.
+
+FR-022: Users must be able to customize preset settings.
+
+FR-023: Users must be able to save custom configurations.
+
+FR-024: Users must be able to reuse saved configurations.
+
+FR-025: Preset changes must not modify the original uploaded model.
+
+### Preset Architecture
+
+Presets must be data-driven rather than hardcoded throughout rendering logic.
+
+Every preset should have:
+
+- Unique identifier.
+- Name.
+- Description.
+- Category.
+- Preview image.
+- Version.
+- Configuration schema.
+- Default quality.
+- Compatibility information.
+
+Preset versioning is required so that previously saved projects can remain reproducible when presets are updated.
+
+---
+
+## FEATURE 04: AI Scene Assistant
+
+**Priority:** P1 — High
+
+### Description
+
+Allow users to describe their desired rendering outcome using natural language.
+
+The AI assistant converts user instructions into structured rendering configurations that the rendering engine can understand.
+
+### Example User Prompts
+
+"Make this watch look like a luxury advertisement."
+
+"Create a minimal white studio scene."
+
+"Make this shoe look dramatic with dark lighting."
+
+"Use soft lighting and a beige background."
+
+"Create a premium cosmetic product photoshoot."
+
+### Functional Requirements
+
+FR-026: Users must be able to submit natural-language scene descriptions.
+
+FR-027: The AI must identify the requested visual style.
+
+FR-028: The AI must generate structured scene configuration data.
+
+FR-029: The generated configuration must be validated against an approved schema.
+
+FR-030: Users must be able to preview the proposed configuration.
+
+FR-031: Users must be able to accept or reject proposed changes.
+
+FR-032: Users must be able to refine the configuration through additional prompts.
+
+FR-033: AI-generated settings must not directly execute arbitrary code.
+
+FR-034: The AI must preserve the uploaded model's geometry and original materials unless the user explicitly requests supported material modifications.
+
+### Example AI Output
+
+A user enters:
+
+"Make this product look like a premium luxury advertisement."
+
+The AI returns a validated configuration concept containing:
+
+- Environment: Dark studio.
+- Background: Deep charcoal.
+- Lighting: Large soft key light.
+- Fill lighting: Low intensity.
+- Rim lighting: Enabled.
+- Camera: Three-quarter view.
+- Shadows: Soft.
+- Composition: Centered.
+- Render quality: High.
+
+### Technical Requirements
+
+Use an LLM to translate natural-language instructions into a strict JSON configuration.
+
+The AI must never directly control the rendering engine through arbitrary Python or JavaScript execution.
+
+Use a configuration validation layer between the AI and rendering system.
+
+Support schema validation, default values, bounded numeric settings, supported enum values, and explicit rejection of unsupported operations.
+
+---
+
+## FEATURE 05: AI Background Generation
+
+**Priority:** P1 — High
+
+### Description
+
+Allow users to create or select customized backgrounds that complement the uploaded 3D model.
+
+The actual 3D object must remain the primary source of truth.
+
+### Functional Requirements
+
+FR-035: Users must be able to describe a desired background.
+
+FR-036: The system must generate or retrieve an appropriate background.
+
+FR-037: Users must be able to preview the background with the actual 3D model.
+
+FR-038: Users must be able to regenerate backgrounds.
+
+FR-039: Users must be able to select predefined backgrounds.
+
+FR-040: Users must be able to upload their own background images.
+
+FR-041: The background must integrate with the rendering scene.
+
+FR-042: Users must be able to adjust background position, scale, and appearance.
+
+### Example Prompts
+
+"Place this perfume bottle in a luxury marble environment."
+
+"Create a warm beige studio background."
+
+"Create a futuristic technology advertisement environment."
+
+### Background Rendering Strategy
+
+Support multiple background types:
+
+1. Solid colors.
+2. Gradients.
+3. Image backgrounds.
+4. HDRI environments.
+5. AI-generated environment images.
+6. Procedural studio environments.
+
+For realistic results, support ground-plane shadows and optional reflections.
+
+Background generation must not replace or redraw the uploaded 3D product.
+
+Use compositing and scene integration to maintain product fidelity.
+
+---
+
+## FEATURE 06: 360-Degree Product Views
+
+**Priority:** P2 — Medium / Later Release
+
+### Description
+
+Allow users to generate interactive 360-degree product presentations.
+
+### Functional Requirements
+
+FR-043: Users must be able to configure rotation angles.
+
+FR-044: The system must generate images at defined rotation intervals.
+
+FR-045: Users must be able to preview the generated sequence.
+
+FR-046: Users must be able to interactively rotate the final product.
+
+FR-047: Users must be able to export a 360-degree image sequence.
+
+FR-048: Users must be able to export supported video formats.
+
+FR-049: Users must be able to embed interactive product viewers on external websites.
+
+### Initial Configuration
+
+Default configuration:
+
+- 36 frames.
+- 10-degree rotation intervals.
+- Consistent lighting.
+- Consistent camera distance.
+- Consistent background.
+- Consistent output dimensions.
+
+Advanced configuration should allow custom frame counts and rotation directions.
+
+### Performance Requirements
+
+Use background rendering jobs and progressive processing.
+
+Do not require all frames to be generated before the user can inspect completed frames.
+
+---
+
+## FEATURE 07: Developer API
+
+**Priority:** P2 — Medium / Later Release
+
+### Description
+
+Provide a public API that allows external applications to upload 3D models, configure rendering jobs, retrieve results, and integrate Renderly into their own workflows.
+
+### Functional Requirements
+
+FR-050: Developers must be able to create API keys.
+
+FR-051: API requests must require authentication.
+
+FR-052: Developers must be able to submit rendering jobs.
+
+FR-053: Developers must be able to check job status.
+
+FR-054: Developers must be able to retrieve completed renders.
+
+FR-055: Developers must be able to receive webhook notifications.
+
+FR-056: Developers must be able to inspect API usage.
+
+FR-057: API requests must support rate limits and usage quotas.
+
+### Initial API Design
+
+POST /api/v1/models
+
+Upload or register a model.
+
+POST /api/v1/render-jobs
+
+Create a rendering job.
+
+GET /api/v1/render-jobs/{job_id}
+
+Retrieve rendering status.
+
+GET /api/v1/render-jobs/{job_id}/results
+
+Retrieve rendering results.
+
+GET /api/v1/models/{model_id}
+
+Retrieve model information.
+
+DELETE /api/v1/models/{model_id}
+
+Delete a model.
+
+POST /api/v1/webhooks
+
+Register webhook endpoints.
+
+### API Requirements
+
+- REST architecture.
+- JSON request and response formats.
+- Versioned endpoints.
+- API key authentication.
+- Signed webhook notifications.
+- Idempotency keys for job creation.
+- Rate limiting.
+- Usage tracking.
+- Structured error responses.
+- OpenAPI documentation.
+
+---
+
+# 4. User Experience and Interface Requirements
+
+## 4.1 Design Philosophy
+
+Renderly must feel simple, modern, professional, and approachable.
+
+The interface should prioritize visual content rather than complicated configuration panels.
+
+Design inspiration:
+
+- Linear: clean interaction patterns.
+- Stripe: structured dashboards.
+- Canva: accessible creative workflows.
+- Modern 3D configurators: immersive previews.
+
+Avoid copying another product's interface directly.
+
+## 4.2 Main Application Pages
+
+### Page 1: Landing Page
+
+Purpose: Explain the product and encourage users to upload their first model.
+
+Sections:
+
+- Hero section.
+- Upload model call to action.
+- Example rendered images.
+- How it works.
+- Feature overview.
+- Rendering preset gallery.
+- Pricing.
+- Frequently asked questions.
+- Footer.
+
+### Page 2: Authentication
+
+Support:
+
+- Email registration.
+- Email login.
+- Google authentication.
+- Password reset.
+- Email verification.
+
+### Page 3: User Dashboard
+
+Display:
+
+- Recent projects.
+- Recent renders.
+- Total rendering credits.
+- Upload model button.
+- Rendering activity.
+- Saved presets.
+- Account information.
+
+### Page 4: Model Upload
+
+Support:
+
+- Drag and drop.
+- File selection.
+- Upload progress.
+- File validation.
+- Upload cancellation.
+- Clear error messages.
+
+### Page 5: 3D Workspace
+
+This is the core application.
+
+Layout:
+
+LEFT SIDEBAR:
+- Model information.
+- Presets.
+- Camera controls.
+- Lighting controls.
+- Background settings.
+- AI assistant.
+
+CENTER:
+- Interactive 3D viewer.
+- Orbit controls.
+- Zoom controls.
+- Camera framing.
+- Preview.
+
+RIGHT SIDEBAR:
+- Current preset.
+- Render settings.
+- Output dimensions.
+- Selected camera angles.
+- Generate button.
+
+BOTTOM PANEL:
+- Rendering history.
+- Generated images.
+- Job progress.
+
+### Page 6: Render Results
+
+Display:
+
+- Generated images.
+- Image previews.
+- Resolution.
+- Camera angle.
+- Applied preset.
+- Creation time.
+- Download button.
+- Regenerate button.
+- Delete button.
+
+### Page 7: Preset Library
+
+Display:
+
+- Preset categories.
+- Preview thumbnails.
+- Search.
+- Filtering.
+- Saved presets.
+- Custom presets.
+
+### Page 8: Project Settings
+
+Allow users to:
+
+- Rename projects.
+- Delete projects.
+- Manage model files.
+- Manage render history.
+- Save configurations.
+- Duplicate projects.
+
+### Page 9: Account and Billing
+
+Display:
+
+- Subscription plan.
+- Credit balance.
+- Rendering usage.
+- Payment history.
+- API usage.
+- Account settings.
+
+### Page 10: Developer Dashboard
+
+Future release:
+
+- API keys.
+- API documentation.
+- Usage analytics.
+- Webhooks.
+- Request logs.
+- Rate limits.
+
+---
+
+# 5. Technical Architecture
+
+## 5.1 Recommended Technology Stack
+
+### Frontend
+
+- Next.js.
+- React.
+- TypeScript.
+- Tailwind CSS.
+- shadcn/ui.
+- Three.js.
+- React Three Fiber.
+- Zustand for client-side workspace state.
+- TanStack Query for server state.
+
+### Backend
+
+- Python.
+- FastAPI.
+- Pydantic.
+- SQLAlchemy.
+- Alembic.
+
+### 3D Rendering
+
+- Blender Python API.
+- Blender headless rendering.
+- Cycles for high-quality rendering.
+- Eevee for faster supported rendering workloads.
+
+### AI Infrastructure
+
+- LLM API for scene configuration.
+- Image generation provider for background creation.
+- Structured JSON outputs.
+- Configuration validation service.
+
+### Database
+
+- PostgreSQL.
+
+### Storage
+
+- S3-compatible object storage or Cloudflare R2.
+
+### Background Jobs
+
+- Redis.
+- Celery or an equivalent durable job-processing architecture.
+
+### Deployment
+
+- Frontend: Vercel or container-based hosting.
+- API: Docker containers.
+- Rendering workers: Dedicated CPU/GPU machines.
+- Database: Managed PostgreSQL.
+- Object storage: Cloud object storage.
+- Monitoring: Centralized logs, metrics, and error tracking.
+
+## 5.2 High-Level System Architecture
+
+USER
+  |
+  v
+NEXT.JS FRONTEND
+  |
+  +---- Authentication
+  |
+  +---- Dashboard
+  |
+  +---- 3D Workspace
+  |
+  +---- Three.js Preview
+  |
+  v
+FASTAPI BACKEND
+  |
+  +---- User Service
+  |
+  +---- Project Service
+  |
+  +---- Model Processing Service
+  |
+  +---- AI Scene Service
+  |
+  +---- Background Generation Service
+  |
+  +---- Rendering Job Service
+  |
+  +---- Billing and Usage Service
+  |
+  v
+JOB QUEUE
+  |
+  +---- Model Processing Worker
+  |
+  +---- Rendering Worker
+  |
+  +---- AI Processing Worker
+  |
+  v
+BLENDER RENDERING ENGINE
+  |
+  v
+OBJECT STORAGE
+  |
+  v
+RESULTS API
+  |
+  v
+USER DOWNLOADS IMAGES
+
+The architecture should use modular services within a well-structured backend.
+
+Do not introduce microservices for every feature during the initial release. A modular monolith with independently scalable rendering workers is the recommended starting point.
+
+## 5.3 Rendering Infrastructure
+
+Rendering should happen asynchronously.
+
+Users must not have to keep their browser open while high-quality images are being rendered.
+
+Rendering job lifecycle:
+
+1. Request received.
+2. Authentication validated.
+3. Usage and credits checked.
+4. Model and configuration validated.
+5. Job created.
+6. Job placed into queue.
+7. Worker claims job.
+8. Scene generated.
+9. Camera and lighting configured.
+10. Rendering begins.
+11. Output validated.
+12. Images uploaded to storage.
+13. Job status updated.
+14. User notified.
+
+Supported job states:
+
+- queued
+- validating
+- processing
+- rendering
+- uploading
+- completed
+- partially_completed
+- failed
+- cancelled
+
+The system must support retry policies, worker heartbeats, timeouts, job idempotency, and recovery of abandoned jobs.
+
+---
+
+# 6. File Format Requirements
+
+## Initial Supported Formats
+
+- GLB.
+- GLTF.
+
+## Future Supported Formats
+
+- OBJ.
+- FBX.
+- STL.
+- USDZ.
+- PLY.
+
+GLB should be the preferred initial format because it packages geometry and supported resources into a convenient binary format.
+
+## Upload Validation
+
+Every uploaded model must be checked for:
+
+- File extension.
+- Actual file format.
+- File size.
+- File structure.
+- Geometry validity.
+- Texture references.
+- Material compatibility.
+- Resource consumption.
+- Malformed or dangerous content.
+
+File extension alone must never be treated as proof of a valid file type.
+
+Uploaded models must be processed in isolated, resource-limited environments.
+
+---
+
+# 7. Database Design
+
+Use PostgreSQL with UUID primary keys.
+
+Initial entities:
+
+## Users
+
+- id
+- email
+- password_hash
+- display_name
+- email_verified
+- created_at
+- updated_at
+
+## Projects
+
+- id
+- user_id
+- name
+- description
+- status
+- created_at
+- updated_at
+
+## Models
+
+- id
+- project_id
+- original_filename
+- storage_key
+- file_format
+- file_size
+- dimensions
+- processing_status
+- validation_metadata
+- created_at
+
+## Render Presets
+
+- id
+- name
+- category
+- description
+- thumbnail_key
+- configuration
+- version
+- is_active
+- created_at
+
+## Render Jobs
+
+- id
+- project_id
+- model_id
+- user_id
+- preset_id
+- configuration_snapshot
+- status
+- priority
+- progress
+- idempotency_key
+- error_code
+- created_at
+- started_at
+- completed_at
+
+## Render Results
+
+- id
+- job_id
+- camera_angle
+- storage_key
+- width
+- height
+- file_size
+- format
+- metadata
+- created_at
+
+## AI Sessions
+
+- id
+- user_id
+- project_id
+- conversation_metadata
+- created_at
+- updated_at
+
+## AI Messages
+
+- id
+- session_id
+- role
+- content
+- configuration_output
+- created_at
+
+## Background Assets
+
+- id
+- user_id
+- project_id
+- storage_key
+- source_type
+- generation_metadata
+- created_at
+
+## Subscriptions
+
+- id
+- user_id
+- plan_id
+- billing_provider_id
+- status
+- current_period_start
+- current_period_end
+
+## Usage Transactions
+
+- id
+- user_id
+- job_id
+- transaction_type
+- credits
+- balance_after
+- created_at
+
+## API Keys
+
+- id
+- user_id
+- key_hash
+- name
+- last_used_at
+- revoked_at
+- created_at
+
+All user-owned resources must enforce ownership checks at the backend level.
+
+Database migrations must be version-controlled.
+
+---
+
+# 8. Security and Reliability Requirements
+
+Security is a mandatory product requirement.
+
+## Authentication and Authorization
+
+- Secure password hashing.
+- Email verification.
+- Session expiration.
+- Secure cookie configuration.
+- Role-based permissions.
+- Resource ownership verification.
+- API key hashing and revocation.
+
+## File Security
+
+- Validate uploaded file content.
+- Enforce upload size limits.
+- Scan supported files where appropriate.
+- Isolate model processing.
+- Restrict filesystem access.
+- Prevent path traversal.
+- Restrict external network access from rendering workers.
+- Apply CPU, memory, and execution-time limits.
+
+## Infrastructure Security
+
+- HTTPS everywhere.
+- Secrets stored outside source code.
+- Database access restrictions.
+- Rate limiting.
+- Audit logs.
+- Secure storage permissions.
+- Signed URLs for temporary file access.
+- Dependency vulnerability scanning.
+
+## AI Security
+
+- Never execute AI-generated code.
+- Validate all AI configuration outputs.
+- Restrict AI operations to approved capabilities.
+- Protect against prompt injection through user-supplied text and files.
+- Enforce user authorization before modifying projects.
+- Keep AI-generated content separate from trusted system instructions.
+
+## Reliability
+
+- Retry transient rendering failures.
+- Use job idempotency.
+- Recover abandoned jobs.
+- Monitor worker health.
+- Track rendering failures.
+- Keep rendering outputs accessible through durable storage.
+- Use automated database backups.
+- Define data retention and deletion policies.
+
+---
+
+# 9. Performance Requirements
+
+Initial engineering targets:
+
+| Metric | Target |
+|---|---|
+| Dashboard initial load | Under 3 seconds under normal conditions |
+| API response | p95 under 500 ms for ordinary non-render requests |
+| Upload feedback | Immediate progress indication |
+| 3D preview | Interactive at 30 FPS or better on supported hardware |
+| Job submission | Immediate acknowledgment |
+| Rendering status | Updated within a few seconds |
+| Job reliability | Measured and improved toward 99% successful completion for supported valid inputs |
+| Storage access | Secure and reliable |
+
+Rendering completion time depends on model complexity, output resolution, rendering engine, and available hardware.
+
+Do not promise a universal rendering completion time.
+
+Use performance testing with representative models before setting customer-facing SLAs.
+
+---
+
+# 10. Rendering Quality System
+
+Provide three initial rendering quality levels.
+
+## Standard
+
+- Fast rendering.
+- Lower sample count.
+- Standard resolution.
+- Suitable for previews and basic product images.
+
+## High
+
+- Improved lighting quality.
+- Higher sample count.
+- Better shadows.
+- Higher output resolution.
+
+## Ultra
+
+- Advanced sampling configuration.
+- Higher-quality lighting.
+- Higher resolution.
+- More computationally expensive processing.
+
+Support configurable output resolutions:
+
+- 512 × 512.
+- 1024 × 1024.
+- 2048 × 2048.
+- 4096 × 4096.
+
+Allow aspect ratios:
+
+- 1:1.
+- 4:5.
+- 3:4.
+- 16:9.
+- 9:16.
+- Custom dimensions within account limits.
+
+Resolution limits must be enforced by the backend.
+
+---
+
+# 11. Subscription and Monetization
+
+Use a freemium SaaS model with rendering credits.
+
+Suggested plans:
+
+## Free
+
+- Limited model uploads.
+- Limited rendering credits.
+- Standard quality.
+- Basic presets.
+- Watermark policy configurable.
+
+## Starter
+
+- More rendering credits.
+- High-quality rendering.
+- More presets.
+- Multiple camera angles.
+- Project history.
+
+## Pro
+
+- Higher rendering limits.
+- Ultra-quality rendering.
+- AI scene assistant.
+- AI background generation.
+- 360-degree exports.
+- Custom presets.
+
+## Business
+
+- Team collaboration.
+- Higher usage limits.
+- Developer API.
+- Priority processing.
+- Usage analytics.
+- Business support.
+
+Pricing and credit consumption must be configurable through an administrative system.
+
+Credit deduction must be atomic and auditable.
+
+Failed jobs should have a clear refund policy.
+
+Do not hardcode subscription pricing or credit costs throughout the application.
+
+---
+
+# 12. Notifications
+
+Support notifications for:
+
+- Model upload completion.
+- Model validation failure.
+- Rendering job completion.
+- Rendering job failure.
+- Credit balance warnings.
+- Subscription events.
+- API usage limits.
+
+Initial implementation:
+
+- In-app notifications.
+- Email notifications.
+
+Future implementation:
+
+- Webhook notifications.
+- Real-time progress updates.
+
+---
+
+# 13. Analytics and Monitoring
+
+Track:
+
+## Product Analytics
+
+- User registrations.
+- Active users.
+- Models uploaded.
+- Rendering jobs submitted.
+- Completed renders.
+- Failed renders.
+- Preset popularity.
+- AI feature usage.
+- Repeat usage.
+- Subscription conversion.
+
+## Infrastructure Metrics
+
+- CPU utilization.
+- GPU utilization.
+- Memory consumption.
+- Queue depth.
+- Job processing time.
+- Rendering cost per job.
+- Storage consumption.
+- API latency.
+- Worker failure rate.
+
+## Business Metrics
+
+- Customer acquisition cost.
+- Monthly recurring revenue.
+- Average revenue per user.
+- Customer retention.
+- Gross margin.
+- Rendering cost per customer.
+
+Avoid collecting unnecessary sensitive user information.
+
+---
+
+# 14. Administrative Dashboard
+
+An internal administrative dashboard is required before public commercial launch.
+
+Administrators should be able to:
+
+- View registered users.
+- Manage subscriptions.
+- Inspect rendering jobs.
+- Review failed jobs.
+- Manage presets.
+- Configure credit costs.
+- View usage statistics.
+- Manage feature availability.
+- Suspend abusive accounts.
+- Review system health.
+- Manage operational limits.
+
+Administrative access must be protected by strong authentication and role-based permissions.
+
+---
+
+# 15. Development Roadmap
+
+## Phase 1 — Foundation
+
+Deliver:
+
+- Repository structure.
+- Frontend application.
+- Backend application.
+- Authentication.
+- Database.
+- Object storage.
+- Project dashboard.
+- Initial deployment pipeline.
+
+## Phase 2 — Core Rendering MVP
+
+Deliver:
+
+- GLB/GLTF uploads.
+- Model validation.
+- Three.js viewer.
+- Automatic framing.
+- Default lighting.
+- Camera controls.
+- Initial rendering presets.
+- Blender rendering integration.
+- Image downloads.
+
+## Phase 3 — Professional Rendering
+
+Deliver:
+
+- Multi-angle generation.
+- Batch jobs.
+- Advanced lighting presets.
+- Custom backgrounds.
+- Resolution settings.
+- ZIP downloads.
+- Rendering history.
+
+## Phase 4 — AI Features
+
+Deliver:
+
+- AI scene assistant.
+- Structured scene configurations.
+- AI background generation.
+- Prompt refinement.
+- AI configuration validation.
+- User approval workflow.
+
+## Phase 5 — Advanced Visualization
+
+Deliver:
+
+- 360-degree image generation.
+- Interactive viewer.
+- Turntable videos.
+- Shareable product previews.
+- Embed support.
+
+## Phase 6 — Commercial Platform
+
+Deliver:
+
+- Subscription system.
+- Credit management.
+- Developer API.
+- API documentation.
+- Webhooks.
+- Business dashboard.
+- Usage analytics.
+- Administrative dashboard.
+
+---
+
+# 16. Testing Requirements
+
+## Unit Testing
+
+Test:
+
+- Configuration validation.
+- Camera positioning algorithms.
+- Bounding-box calculations.
+- Credit calculations.
+- Permission checks.
+- Preset loading.
+- API validation.
+
+## Integration Testing
+
+Test:
+
+- Upload to model processing.
+- Model processing to preview.
+- Rendering job submission.
+- Queue to rendering worker.
+- Rendering to object storage.
+- AI configuration to rendering.
+- Subscription to credit management.
+
+## End-to-End Testing
+
+Test the complete user journey:
+
+1. Register.
+2. Log in.
+3. Create project.
+4. Upload model.
+5. Inspect model.
+6. Select preset.
+7. Generate multi-angle images.
+8. View results.
+9. Download images.
+10. Reopen the project.
+
+## Failure Testing
+
+Test:
+
+- Invalid model files.
+- Missing textures.
+- Oversized models.
+- Interrupted uploads.
+- Worker crashes.
+- Rendering timeouts.
+- Duplicate requests.
+- Insufficient credits.
+- Storage failures.
+- AI provider failures.
+
+---
+
+# 17. Launch Acceptance Criteria
+
+Renderly is ready for its initial public beta when:
+
+- Users can register and authenticate.
+- Users can create projects.
+- Users can upload supported 3D models.
+- Uploaded models can be previewed.
+- Automatic scene preparation works.
+- Professional presets can be applied.
+- Multi-angle rendering works.
+- Render jobs execute asynchronously.
+- Completed images can be downloaded.
+- Failed jobs display understandable errors.
+- User data is isolated.
+- Rendering infrastructure is monitored.
+- Basic administrative controls exist.
+- Automated tests cover critical workflows.
+- Backup and recovery procedures are documented.
+
+Advanced AI, 360-degree rendering, and public API functionality should follow their respective release gates rather than delaying the initial beta.
+
+---
+
+# 18. Risks and Mitigation
+
+| Risk | Mitigation |
+|---|---|
+| Large model uploads | Limits, streaming uploads and validation |
+| Poor automatic camera framing | Geometry heuristics and manual correction |
+| Missing materials | Texture validation and compatibility handling |
+| Expensive rendering | Credits, job limits and resource scheduling |
+| AI hallucinations | Structured schemas and configuration validation |
+| AI image changing the product | Keep actual 3D rendering as the product source of truth |
+| Worker crashes | Retries, heartbeats and job recovery |
+| Malicious model files | Isolated processing and resource limits |
+| High infrastructure costs | Usage tracking and optimized rendering presets |
+| Feature complexity | Modular architecture and staged releases |
+
+---
+
+# 19. Product Success Metrics
+
+The primary product metric should be:
+
+**Number of successful model-to-render conversions per active user.**
+
+Supporting metrics:
+
+- Upload-to-first-preview conversion.
+- Upload-to-first-render conversion.
+- Average time to first successful render.
+- Multi-angle generation usage.
+- Repeat rendering frequency.
+- Preset usage.
+- AI assistant adoption.
+- Paid conversion.
+- Rendering cost per completed image.
+- Rendering failure rate.
+
+The product should optimize for successful outcomes, not simply the number of available settings.
+
+---
+
+# 20. Final Product Definition
+
+Renderly is a cloud-based 3D rendering and product visualization platform that transforms existing 3D models into professional visual content through automation and AI-assisted customization.
+
+Its core experience is:
+
+**UPLOAD → AUTOMATIC PREPARATION → SELECT STYLE → GENERATE → DOWNLOAD**
+
+Its long-term capabilities include:
+
+1. Automatic 3D rendering.
+2. Multi-angle image generation.
+3. Professional rendering presets.
+4. AI scene assistant.
+5. AI background generation.
+6. 360-degree product visualization.
+7. Developer API.
+
+The platform must be designed around three fundamental principles:
+
+**Simplicity:** Users should not need professional 3D knowledge.
+
+**Fidelity:** Generated renders must preserve the uploaded 3D model.
+
+**Scalability:** The rendering infrastructure must support increasing workloads without requiring a complete architectural rewrite.
+
+**Product Vision: Make professional 3D product photography accessible to everyone.**
