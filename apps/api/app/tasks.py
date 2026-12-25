@@ -86,10 +86,276 @@ def process_model(model_id: str) -> str:
     return "processed"
 
 
+def _render_attempt(job_id: UUID, maker, engine) -> str:
+    """One render attempt. Returns final status string."""
+    import hashlib
+    import json
+    import shutil
+    import tempfile
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from sqlalchemy import update as sa_update
+
+    from app.core.config import get_settings
+    from app.models.model_asset import ModelAsset
+    from app.models.render_job import RenderJob, RenderOutput
+    from app.schemas.scene import SceneConfig
+    from app.services.rendering import RenderCancelled, RenderError, execute_blender_job
+    from app.services.scene_preparation import prepare_scene
+    from app.storage import get_storage
+
+    settings = get_settings()
+    storage = get_storage(settings)
+
+    def load_job(session):
+        return session.get(RenderJob, job_id)
+
+    def set_fields(**fields) -> None:
+        with maker() as session:
+            job = load_job(session)
+            if job is None:
+                return
+            for key, value in fields.items():
+                setattr(job, key, value)
+            session.commit()
+
+    def is_cancelled() -> bool:
+        with maker() as session:
+            job = load_job(session)
+            return bool(job and job.cancel_requested)
+
+    # --- atomic claim: queued -> validating (duplicate deliveries no-op) ---
+    now = datetime.now(UTC)
+    with maker() as session:
+        job = load_job(session)
+        if job is None:
+            return "missing"
+        if job.status in ("completed", "partially_completed", "failed", "cancelled"):
+            return job.status
+        if job.cancel_requested:
+            job.status = "cancelled"
+            job.finished_at = now
+            session.commit()
+            return "cancelled"
+        task_id = None
+        try:
+            from celery import current_task
+
+            task_id = current_task.request.id
+        except Exception:  # noqa: BLE001
+            task_id = None
+        result = session.execute(
+            sa_update(RenderJob)
+            .where(RenderJob.id == job_id, RenderJob.status == "queued")
+            .values(
+                status="validating",
+                attempt_count=job.attempt_count + 1,
+                started_at=now,
+                celery_task_id=task_id,
+            )
+        )
+        session.commit()
+        if result.rowcount == 0:
+            return "already-running"
+
+    attempt = 0
+    with maker() as session:
+        attempt = load_job(session).attempt_count
+
+    while True:
+        workdir: str | None = None
+        try:
+            # --- validating ---
+            with maker() as session:
+                job = load_job(session)
+                model = session.get(ModelAsset, job.model_id)
+                if model is None:
+                    raise RenderError("Model no longer exists.", kind="validation")
+                if model.status != "ready":
+                    raise RenderError(
+                        f"Model is not ready (status={model.status}).", kind="validation"
+                    )
+                if not storage.exists(model.storage_key):
+                    raise RenderError("Model file is missing from storage.", kind="validation")
+                config = SceneConfig(**job.config)
+                angle_name = job.angle_name
+                model_id = model.id
+                fmt = model.format
+                bbox_min, bbox_max = model.bounding_box_min, model.bounding_box_max
+                storage_key = model.storage_key
+
+            # --- processing: stage inputs + compute prepared scene ---
+            set_fields(status="processing", progress=None, progress_detail="Preparing inputs")
+            workdir = tempfile.mkdtemp(
+                dir=settings.render_work_root or None, prefix=f"renderly-{str(job_id)[:8]}-"
+            )
+            model_path = Path(workdir) / f"model.{fmt}"
+            model_path.write_bytes(storage.read_bytes(storage_key))
+            try:
+                prepared = prepare_scene(model_id, bbox_min, bbox_max, config)
+            except ValueError as exc:
+                raise RenderError(str(exc), kind="validation") from exc
+            angle = next((a for a in prepared.angles if a.name == angle_name), prepared.angles[0])
+
+            output_path = Path(workdir) / "output.png"
+            job_payload = {
+                "config": config.model_dump(mode="json"),
+                "prepared": prepared.model_dump(mode="json"),
+                "angle_name": angle.name,
+                "model_path": str(model_path),
+                "output_path": str(output_path),
+            }
+            job_json_path = Path(workdir) / "job.json"
+            job_json_path.write_text(json.dumps(job_payload), encoding="utf-8")
+
+            # --- rendering (subprocess; progress parsed from real output) ---
+            set_fields(status="rendering", progress=0.0, progress_detail="Starting Blender")
+
+            def on_progress(fraction: float, detail: str) -> None:
+                set_fields(progress=fraction, progress_detail=detail or "Rendering")
+
+            manifest = execute_blender_job(
+                str(job_json_path),
+                workdir,
+                progress_callback=on_progress,
+                cancel_check=is_cancelled,
+            )
+
+            # --- uploading ---
+            if is_cancelled():
+                raise RenderCancelled()
+            set_fields(status="uploading", progress_detail="Saving output")
+            hasher = hashlib.sha256()
+            size = 0
+            with open(output_path, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    hasher.update(chunk)
+                    size += len(chunk)
+            filename = f"render-{job_id}-{angle.name}.png"
+            out_key = f"render-outputs/{job_id}/{filename}"
+            try:
+                storage.save_file(str(output_path), out_key, "image/png")
+            except Exception as exc:
+                raise RenderError(
+                    f"Storage upload failed: {exc}", kind="storage", retryable=True
+                ) from exc
+
+            with maker() as session:
+                job = load_job(session)
+                existing = (
+                    session.query(RenderOutput).filter(RenderOutput.job_id == job.id).first()
+                )
+                if existing is not None:
+                    job.status = "completed"
+                    job.progress = 1.0
+                    job.progress_detail = "Completed"
+                    job.finished_at = datetime.now(UTC)
+                    session.commit()
+                    return "completed"
+                session.add(
+                    RenderOutput(
+                        job_id=job.id,
+                        user_id=job.user_id,
+                        angle_name=angle.name,
+                        filename=filename,
+                        format="png",
+                        width=int(manifest.get("width", job.width)),
+                        height=int(manifest.get("height", job.height)),
+                        size_bytes=size,
+                        sha256=hasher.hexdigest(),
+                        storage_key=out_key,
+                    )
+                )
+                job.status = "completed"
+                job.progress = 1.0
+                job.progress_detail = "Completed"
+                job.error_message = None
+                job.blender_version = manifest.get("blender_version")
+                job.finished_at = datetime.now(UTC)
+                session.commit()
+            return "completed"
+
+        except RenderCancelled:
+            set_fields(
+                status="cancelled",
+                progress_detail="Cancelled by user",
+                finished_at=datetime.now(UTC),
+            )
+            return "cancelled"
+        except RenderError as exc:
+            if exc.retryable and attempt < settings.render_max_attempts:
+                logger.warning(
+                    "Render job %s attempt %s failed (%s); retrying", job_id, attempt, exc
+                )
+                attempt += 1
+                set_fields(
+                    status="validating",
+                    progress=None,
+                    progress_detail=f"Retrying after transient failure (attempt {attempt})",
+                    error_message=None,
+                )
+                # re-claim for the next attempt
+                with maker() as session:
+                    job = load_job(session)
+                    job.attempt_count = attempt
+                    session.commit()
+                continue
+            set_fields(
+                status="failed",
+                progress_detail="Failed",
+                error_message=f"[{exc.kind}] {exc}"[:2000],
+                finished_at=datetime.now(UTC),
+            )
+            return "failed"
+        finally:
+            if workdir:
+                shutil.rmtree(workdir, ignore_errors=True)
+
+
+@celery_app.task(name="app.tasks.render_model")
+def render_model(job_id: str) -> str:
+    from app.db.sync_session import make_sync_sessionmaker
+
+    engine, maker = make_sync_sessionmaker()
+    try:
+        return _render_attempt(UUID(job_id), maker, engine)
+    except Exception:  # noqa: BLE001 — last-resort: never leave job hanging
+        logger.exception("render_model crashed unexpectedly for %s", job_id)
+        try:
+            from datetime import UTC, datetime
+
+            from app.models.render_job import RenderJob
+
+            with maker() as session:
+                job = session.get(RenderJob, UUID(job_id))
+                if job is not None and job.status not in (
+                    "completed",
+                    "partially_completed",
+                    "failed",
+                    "cancelled",
+                ):
+                    job.status = "failed"
+                    job.error_message = "Worker crashed unexpectedly (see worker logs)."
+                    job.finished_at = datetime.now(UTC)
+                    session.commit()
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not mark render job %s failed", job_id)
+        return "failed"
+    finally:
+        engine.dispose()
+
+
 @celery_app.task(name="app.tasks.ping")
 def ping() -> str:
     return "pong"
 
 
 # Kept for import-time validation errors surfaced to the upload endpoint.
-__all__ = ["ping", "process_model", "process_model_async", "ModelValidationError"]
+__all__ = [
+    "ping",
+    "process_model",
+    "process_model_async",
+    "render_model",
+    "ModelValidationError",
+]

@@ -35,5 +35,6 @@ celery_app.conf.update(
     task_routes={
         "app.tasks.ping": {"queue": "system"},
         "app.tasks.process_model": {"queue": "preparation"},
+        "app.tasks.render_model": {"queue": "rendering"},
     },
 )

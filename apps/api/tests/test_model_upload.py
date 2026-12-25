@@ -251,6 +251,215 @@ async def test_scene_endpoint_unauthorized_returns_404(stage2):
     ).status_code == 404
 
 
+# --- Stage 4: render jobs (fake Blender executor; real Blender in Docker) ---
+
+_TINY_PNG = __import__("base64").b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="
+)
+
+
+def _patch_fake_blender(monkeypatch, *, failures_before_success=0):
+    import json as _json
+    from pathlib import Path as _Path
+
+    from app.services.rendering import RenderError
+
+    calls = {"count": 0}
+
+    def fake_execute(job_json_path, workdir, progress_callback=None, cancel_check=None):
+        calls["count"] += 1
+        if cancel_check is not None and cancel_check():
+            raise AssertionError("should not be cancelled")
+        if calls["count"] <= failures_before_success:
+            raise RenderError("simulated blender crash", kind="crash", retryable=True)
+        job = _json.loads(_Path(job_json_path).read_text(encoding="utf-8"))
+        out = _Path(job["output_path"])
+        out.write_bytes(_TINY_PNG)
+        if progress_callback is not None:
+            progress_callback(0.5, "Sample 32/64")
+        return {
+            "status": "ok",
+            "blender_version": "test-blender-4.5.18",
+            "engine": "BLENDER_EEVEE_NEXT",
+            "width": job["config"]["output"]["width"],
+            "height": job["config"]["output"]["height"],
+            "output_path": str(out),
+        }
+
+    monkeypatch.setattr("app.services.rendering.execute_blender_job", fake_execute)
+    return calls
+
+
+def _point_sync_db_at_fixture(tmp_path, monkeypatch):
+    from app.core.config import get_settings as _gs
+
+    monkeypatch.setattr(_gs(), "database_url", f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
+
+
+async def _create_renderable_model(client, filename="chair.glb"):
+    project_id = await _create_project(client)
+    upload = await _upload(client, project_id, filename, make_glb(), "model/gltf-binary")
+    assert upload.status_code == 201
+    return project_id, upload.json()["id"]
+
+
+async def test_render_job_completes_and_downloads(stage2, tmp_path, monkeypatch):
+    client, _maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    calls = _patch_fake_blender(monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    created = await client.post(
+        "/api/v1/render-jobs",
+        json={"model_id": model_id, "config": {"output": {"width": 512, "height": 512}}},
+    )
+    assert created.status_code == 201
+    job = created.json()  # eager execution in tests
+    assert job["status"] == "completed"
+    assert job["attempt_count"] == 1
+    assert calls["count"] == 1
+
+    results = await client.get(f"/api/v1/render-jobs/{job['id']}/results")
+    assert results.status_code == 200
+    outputs = results.json()["outputs"]
+    assert len(outputs) == 1
+    assert outputs[0]["width"] == 512
+    assert outputs[0]["filename"].endswith(".png")
+
+    download = await client.get(outputs[0]["download_url"])
+    assert download.status_code == 200
+    assert download.content == _TINY_PNG
+
+
+async def test_render_retries_transient_blender_crash(stage2, tmp_path, monkeypatch):
+    client, _maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    calls = _patch_fake_blender(monkeypatch, failures_before_success=1)
+    _pid, model_id = await _create_renderable_model(client)
+
+    created = await client.post("/api/v1/render-jobs", json={"model_id": model_id})
+    assert created.status_code == 201
+    assert created.json()["status"] == "completed"
+    assert created.json()["attempt_count"] == 2
+    assert calls["count"] == 2
+
+
+async def test_render_missing_file_fails_without_retry(stage2, tmp_path, monkeypatch):
+    client, maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    calls = _patch_fake_blender(monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    from app.models import ModelAsset as _MA
+    from app.storage import get_storage
+
+    async with maker() as session:
+        asset = await session.get(_MA, UUID(model_id))
+        get_storage().delete(asset.storage_key)
+
+    created = await client.post("/api/v1/render-jobs", json={"model_id": model_id})
+    assert created.status_code == 201  # submission ok; execution fails async
+    assert created.json()["status"] == "failed"
+    assert created.json()["attempt_count"] == 1
+    assert "missing from storage" in created.json()["error_message"]
+    assert calls["count"] == 0  # Blender never launched
+
+
+async def test_render_idempotency_key_replays_same_job(stage2, tmp_path, monkeypatch):
+    client, _maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    _patch_fake_blender(monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    headers = {"Idempotency-Key": "order-123"}
+    first = await client.post("/api/v1/render-jobs", json={"model_id": model_id}, headers=headers)
+    second = await client.post("/api/v1/render-jobs", json={"model_id": model_id}, headers=headers)
+    assert first.status_code == 201
+    assert second.status_code == 200
+    assert first.json()["id"] == second.json()["id"]
+
+
+async def test_render_cancel_queued_job(stage2, tmp_path, monkeypatch):
+    client, maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    from app.models import RenderJob
+
+    async with maker() as session:
+        job = RenderJob(
+            model_id=UUID(model_id),
+            user_id=UUID((await client.get("/api/v1/projects")).json()[0]["user_id"]),
+            status="queued",
+            config={},
+            angle_name="three-quarter",
+            engine="eevee",
+            width=64,
+            height=64,
+        )
+        session.add(job)
+        await session.commit()
+        job_id = str(job.id)
+
+    cancelled = await client.post(f"/api/v1/render-jobs/{job_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+
+    # A late task delivery is a no-op.
+    from app.tasks import render_model
+
+    result = await asyncio.to_thread(lambda: render_model.apply(args=[job_id]).get())
+    assert result == "cancelled"
+
+
+async def test_render_rejects_oversized_and_bad_angle(stage2, tmp_path, monkeypatch):
+    client, _maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    _patch_fake_blender(monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    too_big = await client.post(
+        "/api/v1/render-jobs",
+        json={"model_id": model_id, "config": {"output": {"width": 8192, "height": 8192}}},
+    )
+    assert too_big.status_code == 422
+
+    too_many_samples = await client.post(
+        "/api/v1/render-jobs",
+        json={
+            "model_id": model_id,
+            "config": {"quality": {"engine": "eevee", "samples": 2048}},
+        },
+    )
+    assert too_many_samples.status_code == 422
+
+    bad_angle = await client.post(
+        "/api/v1/render-jobs", json={"model_id": model_id, "angle_name": "nope"}
+    )
+    assert bad_angle.status_code == 422
+
+
+async def test_render_unauthorized_model_returns_404(stage2, tmp_path, monkeypatch):
+    from sqlalchemy import update as sa_update
+
+    client, maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    _patch_fake_blender(monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    async with maker() as session:
+        other = User(email="render-other@example.com")
+        session.add(other)
+        await session.flush()
+        await session.execute(
+            sa_update(ModelAsset).where(ModelAsset.id == UUID(model_id)).values(user_id=other.id)
+        )
+        await session.commit()
+
+    response = await client.post("/api/v1/render-jobs", json={"model_id": model_id})
+    assert response.status_code == 404
+
+
 async def test_delete_model_removes_row_and_file(stage2):
     client, _maker = stage2
     project_id = await _create_project(client)

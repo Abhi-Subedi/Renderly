@@ -2,9 +2,10 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import health, models, projects
+from app.api.v1 import health, models, projects, render_jobs
 
 api_router = APIRouter()
 api_router.include_router(health.router, prefix="/health")
 api_router.include_router(projects.router, prefix="/projects")
 api_router.include_router(models.router, prefix="/models")
+api_router.include_router(render_jobs.router, prefix="/render-jobs")

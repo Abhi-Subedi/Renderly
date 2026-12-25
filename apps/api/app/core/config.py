@@ -40,6 +40,16 @@ class Settings(BaseSettings):
     # When true, Celery tasks run in-process (used by tests/no-broker dev).
     celery_task_always_eager: bool = False
 
+    # Blender rendering (Stage 4). The binary/script paths are used inside
+    # the dedicated blender-worker image; host dev may point them at a
+    # local Blender install. Render subprocesses get a scrubbed env.
+    blender_binary: str = "blender"
+    blender_script_path: str = "workers/blender/render.py"
+    render_work_root: str = ""  # empty = system temp dir
+    render_timeout_seconds: int = 600
+    render_max_attempts: int = 2
+    render_max_pixels: int = 16_777_216  # 4096x4096 hard cap (backend-validated)
+
     # Development stub user. Real authentication arrives in Stage 7
     # (see docs/adr/0003-auth-deferred-user-ownership.md). This value is
     # only used to seed/check the local dev user in later stages.

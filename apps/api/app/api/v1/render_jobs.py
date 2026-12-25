@@ -1,0 +1,249 @@
+"""Render job endpoints (Stage 4).
+
+Submission never renders in-request: it validates, persists a queued job,
+and enqueues the Celery `rendering` queue (consumed by the dedicated
+blender-worker). Idempotency-Key header makes retries safe: the same key
+for the same user returns the existing job instead of a duplicate render.
+"""
+
+import logging
+from datetime import UTC, datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.models import get_owned_model
+from app.core.config import get_settings
+from app.db.session import get_db_session
+from app.models.render_job import RenderJob, RenderOutput
+from app.schemas.render import (
+    RenderJobCreate,
+    RenderJobResponse,
+    RenderOutputResponse,
+    RenderResultsResponse,
+)
+from app.schemas.scene import SceneConfig, default_scene_config
+from app.services.scene_preparation import prepare_scene
+from app.services.users import get_or_create_stub_user
+from app.storage import get_storage
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(tags=["render-jobs"])
+
+_FINAL = ("completed", "partially_completed", "failed", "cancelled")
+
+
+async def get_owned_job(db: AsyncSession, job_id: UUID) -> RenderJob:
+    user = await get_or_create_stub_user(db)
+    job = await db.get(RenderJob, job_id)
+    if job is None or job.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Render job not found")
+    return job
+
+
+def _validate_render_limits(config: SceneConfig) -> None:
+    settings = get_settings()
+    pixels = config.output.width * config.output.height
+    if pixels > settings.render_max_pixels:
+        max_dim = int(settings.render_max_pixels**0.5)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Output {config.output.width}x{config.output.height} exceeds the maximum "
+            f"{settings.render_max_pixels} pixels (≈{max_dim}x{max_dim}).",
+        )
+    if config.quality.engine == "eevee" and config.quality.samples > 512:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Eevee samples must be <= 512 for render jobs.",
+        )
+    if config.quality.engine == "cycles" and config.quality.samples > 1024:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Cycles samples must be <= 1024 for render jobs.",
+        )
+
+
+async def _enqueue_render(job_id: UUID) -> None:
+    settings = get_settings()
+    if settings.celery_task_always_eager:
+        # Tests/no-broker dev: run the same task code in a thread (it blocks
+        # on the Blender subprocess by design).
+        import asyncio
+
+        from app.tasks import render_model
+
+        await asyncio.to_thread(lambda: render_model.apply(args=[str(job_id)]).get())
+        return
+    from app.tasks import render_model
+
+    render_model.delay(str(job_id))
+
+
+@router.post("", response_model=RenderJobResponse, status_code=status.HTTP_201_CREATED)
+async def create_render_job(
+    payload: RenderJobCreate,
+    db: AsyncSession = Depends(get_db_session),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> RenderJob | Response:
+    user = await get_or_create_stub_user(db)
+
+    if idempotency_key:
+        existing = await db.scalar(
+            select(RenderJob).where(
+                RenderJob.user_id == user.id,
+                RenderJob.idempotency_key == idempotency_key,
+            )
+        )
+        if existing is not None:
+            return Response(
+                content=RenderJobResponse.model_validate(existing).model_dump_json(),
+                media_type="application/json",
+                status_code=status.HTTP_200_OK,
+            )
+
+    model = await get_owned_model(db, payload.model_id)
+    if model.status != "ready":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Model is not ready for rendering (status={model.status}).",
+        )
+
+    config = payload.config or (
+        SceneConfig(**model.scene_config) if model.scene_config else default_scene_config()
+    )
+    _validate_render_limits(config)
+
+    angle_name = payload.angle_name or config.angles[0].name
+    if angle_name not in {a.name for a in config.angles}:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unknown camera angle '{angle_name}'. "
+            f"Available: {', '.join(a.name for a in config.angles)}.",
+        )
+
+    # Fail fast if the model can't be prepared (e.g. missing bbox).
+    try:
+        prepare_scene(model.id, model.bounding_box_min, model.bounding_box_max, config)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    job = RenderJob(
+        model_id=model.id,
+        user_id=user.id,
+        status="queued",
+        config=config.model_dump(mode="json"),
+        angle_name=angle_name,
+        engine=config.quality.engine,
+        width=config.output.width,
+        height=config.output.height,
+        idempotency_key=idempotency_key,
+    )
+    db.add(job)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Race on the idempotency unique constraint: return the winner.
+        await db.rollback()
+        if idempotency_key:
+            existing = await db.scalar(
+                select(RenderJob).where(
+                    RenderJob.user_id == user.id,
+                    RenderJob.idempotency_key == idempotency_key,
+                )
+            )
+            if existing is not None:
+                return Response(
+                    content=RenderJobResponse.model_validate(existing).model_dump_json(),
+                    media_type="application/json",
+                    status_code=status.HTTP_200_OK,
+                )
+        raise
+    await db.refresh(job)
+
+    await _enqueue_render(job.id)
+    await db.refresh(job)
+    return job
+
+
+@router.get("/{job_id}", response_model=RenderJobResponse)
+async def get_render_job(
+    job_id: UUID, db: AsyncSession = Depends(get_db_session)
+) -> RenderJob:
+    return await get_owned_job(db, job_id)
+
+
+@router.get("/{job_id}/results", response_model=RenderResultsResponse)
+async def get_render_results(
+    job_id: UUID, db: AsyncSession = Depends(get_db_session)
+) -> RenderResultsResponse:
+    job = await get_owned_job(db, job_id)
+    result = await db.execute(
+        select(RenderOutput)
+        .where(RenderOutput.job_id == job.id)
+        .order_by(RenderOutput.created_at.asc())
+    )
+    outputs = [
+        RenderOutputResponse(
+            id=o.id,
+            job_id=o.job_id,
+            angle_name=o.angle_name,
+            filename=o.filename,
+            format=o.format,
+            width=o.width,
+            height=o.height,
+            size_bytes=o.size_bytes,
+            sha256=o.sha256,
+            download_url=f"/api/v1/render-jobs/{job.id}/outputs/{o.id}/content",
+            created_at=o.created_at,
+        )
+        for o in result.scalars().all()
+    ]
+    return RenderResultsResponse(job_id=job.id, status=job.status, outputs=outputs)
+
+
+@router.get("/{job_id}/outputs/{output_id}/content")
+async def download_render_output(
+    job_id: UUID,
+    output_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+) -> Response:
+    job = await get_owned_job(db, job_id)
+    output = await db.get(RenderOutput, output_id)
+    if output is None or output.job_id != job.id or output.user_id != job.user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Output not found")
+    try:
+        data = get_storage().read_bytes(output.storage_key)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Output file is missing from storage."
+        ) from None
+    return Response(
+        content=data,
+        media_type="image/png",
+        headers={"Content-Disposition": f'attachment; filename="{output.filename}"'},
+    )
+
+
+@router.post("/{job_id}/cancel", response_model=RenderJobResponse)
+async def cancel_render_job(
+    job_id: UUID, db: AsyncSession = Depends(get_db_session)
+) -> RenderJob:
+    job = await get_owned_job(db, job_id)
+    if job.status in _FINAL:
+        return job  # idempotent: cancelling a finished job is a no-op
+    job.cancel_requested = True
+    if job.status == "queued":
+        # Not picked up yet — finalize now. A late task delivery sees the
+        # cancelled state and no-ops (idempotent claim).
+        job.status = "cancelled"
+        job.progress_detail = "Cancelled before start"
+        job.finished_at = datetime.now(UTC)
+    else:
+        job.progress_detail = "Cancelling…"
+    await db.commit()
+    await db.refresh(job)
+    return job
