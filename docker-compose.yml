@@ -1,0 +1,113 @@
+# Renderly — Stage 1 local development stack.
+#
+# Start everything (builds images, runs DB migrations):
+#   docker compose up --build
+#
+# Stop everything:
+#   docker compose down
+# (Add `-v` to also delete local database data.)
+#
+# Services:
+#   web           Next.js frontend            http://localhost:3000
+#   api           FastAPI backend             http://localhost:8000/docs
+#   celery-worker regular-Python Celery worker (system queue in Stage 1)
+#   postgres      PostgreSQL 16               localhost:5432
+#   redis         Redis 7 (Celery broker)     localhost:6379
+#
+# NOTE: No object-storage service in Stage 1. MinIO's public container
+# images were withdrawn upstream (Docker Hub repo removed, Quay 401), and
+# no Stage 1 code uses storage yet. The S3_* settings stay in place; the
+# local storage backend is chosen in Stage 2 before upload code is written.
+# See the amendment in docs/adr/0004-storage-s3-abstraction.md.
+#
+# The Blender worker is intentionally NOT part of Stage 1. It arrives in
+# Stage 4 as its own image; Celery (regular Python) will launch Blender as
+# an isolated headless subprocess. See docs/adr/0002-blender-isolation.md.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-renderly}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-renderly_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-renderly}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-renderly} -d ${POSTGRES_DB:-renderly}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    # Container-network addresses override the localhost values in .env.
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-renderly}:${POSTGRES_PASSWORD:-renderly_dev_password}@postgres:5432/${POSTGRES_DB:-renderly}
+      REDIS_URL: redis://redis:6379/0
+      # S3 settings are defined for Stage 2+; no storage service runs yet
+      # (see header note). Values come from .env / .env.example defaults.
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-renderly_minio_user}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-renderly_dev_password}
+      S3_BUCKET: ${S3_BUCKET:-renderly-assets}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Apply migrations first, then start the API.
+    command: >
+      sh -c "alembic upgrade head &&
+      uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  celery-worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-renderly}:${POSTGRES_PASSWORD:-renderly_dev_password}@postgres:5432/${POSTGRES_DB:-renderly}
+      REDIS_URL: redis://redis:6379/0
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-renderly_minio_user}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-renderly_dev_password}
+      S3_BUCKET: ${S3_BUCKET:-renderly-assets}
+    depends_on:
+      api:
+        condition: service_started
+    # Regular-Python worker. Blender is launched from here as a subprocess
+    # in later stages — this worker never imports Blender code (ADR-0002).
+    command: >
+      celery -A app.worker.celery_app worker --loglevel=INFO --queues=system
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    environment:
+      # Server-side (used by the Stage 1 health probe on the home page)
+      API_BASE_URL: http://api:8000
+      # Browser-side base URL (used by client code in later stages)
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+      NEXT_PUBLIC_DEV_STUB_USER_EMAIL: ${NEXT_PUBLIC_DEV_STUB_USER_EMAIL:-dev@renderly.local}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
