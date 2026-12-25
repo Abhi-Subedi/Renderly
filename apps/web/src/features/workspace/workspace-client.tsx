@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Box,
+  Camera,
+  Download,
   Layers,
   Loader2,
   Maximize2,
@@ -17,10 +19,16 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
+  cancelRenderJob,
+  createRenderJob,
   deleteModel,
   getProject,
+  getRenderJob,
+  getRenderResults,
+  isActiveJobStatus,
   listProjectModels,
   modelContentUrl,
+  renderOutputUrl,
   saveScenePreparation,
   type ModelAsset,
 } from "@/lib/api";
@@ -68,6 +76,8 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
   const [sceneConfig, setSceneConfig] = useState<SceneConfig>(() => defaultSceneConfig());
   const [sceneSaving, setSceneSaving] = useState(false);
   const [sceneNotice, setSceneNotice] = useState<string | null>(null);
+  const [renderJobId, setRenderJobId] = useState<string | null>(null);
+  const [renderError, setRenderError] = useState<string | null>(null);
   const requestFit = useViewerStore((s) => s.requestFit);
   const requestAngle = useViewerStore((s) => s.requestAngle);
   const requestReset = useViewerStore((s) => s.requestReset);
@@ -95,9 +105,51 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
       setSceneConfig(defaultSceneConfig());
     }
     setSceneNotice(null);
+    setRenderJobId(null);
+    setRenderError(null);
     // Only on model switch, not on every poll refetch of the same model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id]);
+
+  const renderJobQuery = useQuery({
+    queryKey: ["render-job", renderJobId],
+    queryFn: () => getRenderJob(renderJobId as string),
+    enabled: renderJobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status && isActiveJobStatus(status) ? 1500 : false;
+    },
+  });
+  const renderJob = renderJobQuery.data;
+  const renderResultsQuery = useQuery({
+    queryKey: ["render-results", renderJobId],
+    queryFn: () => getRenderResults(renderJobId as string),
+    enabled: renderJobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status && isActiveJobStatus(status) ? 1500 : false;
+    },
+  });
+  const renderOutput = renderResultsQuery.data?.outputs[0];
+
+  async function handleRender() {
+    if (!selected || selected.status !== "ready") return;
+    setRenderError(null);
+    try {
+      const job = await createRenderJob(selected.id, sceneConfig);
+      setRenderJobId(job.id);
+    } catch (error) {
+      setRenderError(error instanceof Error ? error.message : "Could not start the render.");
+    }
+  }
+
+  const cancelMutation = useMutation({
+    mutationFn: (jobId: string) => cancelRenderJob(jobId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["render-job", renderJobId] });
+      void queryClient.invalidateQueries({ queryKey: ["render-results", renderJobId] });
+    },
+  });
 
   async function handleSaveScene() {
     if (!selected || selected.status !== "ready") return;
@@ -376,6 +428,83 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
             disabled={selected?.status !== "ready"}
           />
           {sceneNotice && <p className="px-1 text-xs text-muted-foreground">{sceneNotice}</p>}
+
+          <div className="rounded-xl border border-border p-4">
+            <h2 className="flex items-center gap-2 text-sm font-medium">
+              <Camera className="size-4" /> Final render
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Renders in Blender (headless) using the scene above.{" "}
+              {sceneConfig.output.width}×{sceneConfig.output.height} ·{" "}
+              {sceneConfig.quality.engine} · {sceneConfig.quality.samples} samples
+            </p>
+            <div className="mt-3 flex gap-2">
+              <Button
+                size="sm"
+                disabled={
+                  selected?.status !== "ready" ||
+                  (renderJob !== undefined && renderJob !== null && isActiveJobStatus(renderJob.status))
+                }
+                onClick={() => void handleRender()}
+              >
+                <Camera /> Render PNG
+              </Button>
+              {renderJob && isActiveJobStatus(renderJob.status) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={cancelMutation.isPending}
+                  onClick={() => cancelMutation.mutate(renderJob.id)}
+                >
+                  Cancel
+                </Button>
+              )}
+            </div>
+
+            {renderError && <p className="mt-2 text-xs text-red-400">{renderError}</p>}
+            {renderJob && (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  Status: <span className="font-medium text-foreground">{renderJob.status}</span>
+                  {renderJob.progress_detail ? ` — ${renderJob.progress_detail}` : ""}
+                  {renderJob.attempt_count > 1 ? ` (attempt ${renderJob.attempt_count})` : ""}
+                  {renderJob.blender_version ? ` · Blender ${renderJob.blender_version}` : ""}
+                </p>
+                {renderJob.progress !== null && isActiveJobStatus(renderJob.status) && (
+                  <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full bg-primary transition-all"
+                      style={{ width: `${Math.round(renderJob.progress * 100)}%` }}
+                    />
+                  </div>
+                )}
+                {renderJob.status === "failed" && renderJob.error_message && (
+                  <p className="text-xs text-red-400">{renderJob.error_message}</p>
+                )}
+                {renderOutput && (
+                  <div className="space-y-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={renderOutputUrl(renderOutput)}
+                      alt={`Rendered ${renderOutput.angle_name} view`}
+                      className="w-full rounded-lg border border-border"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs text-muted-foreground">
+                        {renderOutput.filename} · {renderOutput.width}×{renderOutput.height} ·{" "}
+                        {formatBytes(renderOutput.size_bytes)}
+                      </span>
+                      <Button size="sm" variant="outline" asChild>
+                        <a href={renderOutputUrl(renderOutput)} download={renderOutput.filename}>
+                          <Download /> PNG
+                        </a>
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <div className="rounded-xl border border-border p-4">
             <h2 className="text-sm font-medium">Model details</h2>
             {selected ? (

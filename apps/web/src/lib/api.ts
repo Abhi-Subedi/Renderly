@@ -111,6 +111,82 @@ export function saveScenePreparation(
   });
 }
 
+export interface RenderJob {
+  id: string;
+  model_id: string;
+  user_id: string;
+  status: string;
+  angle_name: string;
+  engine: string;
+  width: number;
+  height: number;
+  progress: number | null;
+  progress_detail: string | null;
+  attempt_count: number;
+  blender_version: string | null;
+  error_message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RenderOutput {
+  id: string;
+  job_id: string;
+  angle_name: string;
+  filename: string;
+  format: string;
+  width: number;
+  height: number;
+  size_bytes: number;
+  sha256: string;
+  download_url: string;
+  created_at: string;
+}
+
+export interface RenderResults {
+  job_id: string;
+  status: string;
+  outputs: RenderOutput[];
+}
+
+const ACTIVE_JOB_STATUSES = new Set([
+  "queued",
+  "validating",
+  "processing",
+  "rendering",
+  "uploading",
+]);
+
+export function isActiveJobStatus(status: string): boolean {
+  return ACTIVE_JOB_STATUSES.has(status);
+}
+
+export function createRenderJob(modelId: string, config: SceneConfig): Promise<RenderJob> {
+  return apiFetch<RenderJob>("/api/v1/render-jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model_id: modelId, config }),
+  });
+}
+
+export function getRenderJob(jobId: string): Promise<RenderJob> {
+  return apiFetch<RenderJob>(`/api/v1/render-jobs/${jobId}`);
+}
+
+export function getRenderResults(jobId: string): Promise<RenderResults> {
+  return apiFetch<RenderResults>(`/api/v1/render-jobs/${jobId}/results`);
+}
+
+export function cancelRenderJob(jobId: string): Promise<RenderJob> {
+  return apiFetch<RenderJob>(`/api/v1/render-jobs/${jobId}/cancel`, { method: "POST" });
+}
+
+export function renderOutputUrl(output: RenderOutput): string {
+  return `${API_BASE_URL}${output.download_url}`;
+}
+
 export function modelContentUrl(modelId: string): string {
   return `${API_BASE_URL}/api/v1/models/${modelId}/content`;
 }
