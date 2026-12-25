@@ -1,4 +1,5 @@
 import { AppNav } from "@/components/app-nav";
+import { Providers } from "@/components/providers";
 import { getApiHealth } from "@/lib/api-health";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <header className="border-b border-border px-4 py-3 md:hidden">
             <AppNav />
           </header>
-          {children}
+          <Providers>{children}</Providers>
         </div>
       </div>
     </div>
