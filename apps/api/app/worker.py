@@ -6,8 +6,9 @@ isolated headless subprocess and exchange data via JSON files:
 
     blender --background --python workers/blender/render.py -- --input job.json
 
-Stage 1 only defines the app plus a `ping` smoke task so the worker/Redis
-pipeline can be verified end-to-end. No rendering is implemented here.
+Stage 1 defines the app plus a `ping` smoke task. Stage 2 adds
+`process_model` (metadata extraction on the preparation queue).
+No rendering is implemented here.
 """
 
 from celery import Celery
@@ -33,5 +34,6 @@ celery_app.conf.update(
     #   rendering   — Blender renders (Stage 4)
     task_routes={
         "app.tasks.ping": {"queue": "system"},
+        "app.tasks.process_model": {"queue": "preparation"},
     },
 )

@@ -27,6 +27,11 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(bind=get_engine(), expire_on_commit=False)
 
 
+def get_sessionmaker_dep() -> async_sessionmaker[AsyncSession]:
+    """Dependency returning the sessionmaker itself (for background tasks)."""
+    return get_sessionmaker()
+
+
 async def get_db_session() -> AsyncSession:
     """FastAPI dependency: yields one async session per request."""
     async with get_sessionmaker()() as session:
