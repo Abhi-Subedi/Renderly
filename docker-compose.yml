@@ -14,11 +14,10 @@
 #   postgres      PostgreSQL 16               localhost:5432
 #   redis         Redis 7 (Celery broker)     localhost:6379
 #
-# NOTE: No object-storage service in Stage 1. MinIO's public container
-# images were withdrawn upstream (Docker Hub repo removed, Quay 401), and
-# no Stage 1 code uses storage yet. The S3_* settings stay in place; the
-# local storage backend is chosen in Stage 2 before upload code is written.
-# See the amendment in docs/adr/0004-storage-s3-abstraction.md.
+# NOTE: Object storage is the local `storage_data` volume shared by api +
+# celery-worker (Stage 2, behind the storage abstraction). Set
+# STORAGE_BACKEND=s3 in .env to use an S3-compatible service instead —
+# MinIO's public container images were withdrawn upstream (ADR-0004).
 #
 # The Blender worker is intentionally NOT part of Stage 1. It arrives in
 # Stage 4 as its own image; Celery (regular Python) will launch Blender as
@@ -59,11 +58,15 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-renderly}:${POSTGRES_PASSWORD:-renderly_dev_password}@postgres:5432/${POSTGRES_DB:-renderly}
       REDIS_URL: redis://redis:6379/0
-      # S3 settings are defined for Stage 2+; no storage service runs yet
-      # (see header note). Values come from .env / .env.example defaults.
+      # Local filesystem storage (Stage 2). Switch STORAGE_BACKEND=s3 in
+      # .env for an S3-compatible backend; S3_* values come from .env.
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      STORAGE_LOCAL_ROOT: /app/storage-data
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-renderly_minio_user}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-renderly_dev_password}
       S3_BUCKET: ${S3_BUCKET:-renderly-assets}
+    volumes:
+      - storage_data:/app/storage-data
     ports:
       - "8000:8000"
     depends_on:
@@ -83,16 +86,20 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-renderly}:${POSTGRES_PASSWORD:-renderly_dev_password}@postgres:5432/${POSTGRES_DB:-renderly}
       REDIS_URL: redis://redis:6379/0
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      STORAGE_LOCAL_ROOT: /app/storage-data
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-renderly_minio_user}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-renderly_dev_password}
       S3_BUCKET: ${S3_BUCKET:-renderly-assets}
+    volumes:
+      - storage_data:/app/storage-data
     depends_on:
       api:
         condition: service_started
     # Regular-Python worker. Blender is launched from here as a subprocess
     # in later stages — this worker never imports Blender code (ADR-0002).
     command: >
-      celery -A app.worker.celery_app worker --loglevel=INFO --queues=system
+      celery -A app.worker.celery_app worker --loglevel=INFO --queues=system,preparation
 
   web:
     build:
@@ -111,3 +118,4 @@ services:
 
 volumes:
   postgres_data:
+  storage_data:

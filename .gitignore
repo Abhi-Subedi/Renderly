@@ -19,3 +19,4 @@ venv/
 # Local data (Docker volumes are named, but be safe)
 *.local
 *.db
+storage-data/
