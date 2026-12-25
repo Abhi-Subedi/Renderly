@@ -121,8 +121,8 @@ npm run build
 
 ## Stage status
 
-- [x] Stage 1 — Foundation (this build)
-- [ ] Stage 2 — 3D upload & viewer (GLB/GLTF only)
+- [x] Stage 1 — Foundation
+- [x] Stage 2 — 3D upload & viewer (GLB/GLTF only; local storage behind the S3 abstraction)
 - [ ] Stage 3 — Automatic scene preparation
 - [ ] Stage 4 — Blender rendering engine (Eevee default)
 - [ ] Stage 5 — Presets & multi-angle generation

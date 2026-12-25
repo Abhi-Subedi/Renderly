@@ -27,13 +27,14 @@ Browser ── Next.js (apps/web)
 - Next.js App Router + strict TypeScript + Tailwind CSS + shadcn/ui + Lucide.
 - Routes:
   - `/` — light marketing landing page.
-  - `/dashboard` — projects home (dark app shell; empty state until Stage 2).
-  - `/workspace/[projectId]` — workspace shell: assets / viewport / preset
-    panels arrive in Stages 2–5.
+  - `/dashboard` — create/list projects (real API via TanStack Query).
+  - `/workspace/[projectId]` — Stage 2 workspace: drag-and-drop GLB/GLTF
+    upload (progress + cancel), model list, Three.js viewport (orbit/zoom/
+    pan, fit, camera reset), settings placeholder (Stage 5), status bar.
   - `/settings` — read-only stub-user profile (real auth in Stage 7).
 - `(app)/layout.tsx` is the dark shell: sidebar nav + a **real** server-side
-  API health probe. TanStack Query (server state) and Zustand (viewer/UI
-  state) join in Stage 2 when real data flows exist.
+  API health probe. TanStack Query handles server state; Zustand holds
+  one-shot viewer camera commands.
 
 ## Backend (`apps/api`)
 
@@ -43,9 +44,18 @@ Modular monolith, API versioned under `/api/v1`:
 |---|---|
 | `app/core/config.py` | `pydantic-settings`; every secret/setting from env |
 | `app/db/` | Declarative base, UUID/timestamp mixins, async session factory |
-| `app/models/` | `User`, `Project` (owner via `user_id` FK, cascade delete) |
-| `app/api/v1/` | Routers; currently health only |
-| `app/worker.py`, `app/tasks.py` | Celery app (regular Python) + smoke task |
+| `app/models/` | `User`, `Project`, `ModelAsset` (owner via `user_id` FK, cascade delete) |
+| `app/api/v1/` | Health, projects, models routers |
+| `app/worker.py`, `app/tasks.py` | Celery app (regular Python); `process_model` metadata task |
+| `app/storage.py` | Storage abstraction: local filesystem now, S3-compatible via `STORAGE_BACKEND=s3` |
+| `app/services/model_processing.py` | glTF/GLB content validation + bbox/dimension/count extraction (pure stdlib) |
+
+Model endpoints: `POST /models` (multipart upload, streamed with size
+limit + SHA-256, content-validated, then processed asynchronously),
+`GET /models/{id}`, `GET /models/{id}/content`, `DELETE /models/{id}`,
+`GET /projects/{id}/models`. Projects: `POST/GET /projects`,
+`GET /projects/{id}`. All access is scoped to the stub user until
+Stage 7 auth; other users' resources return 404.
 
 Health endpoints (no URLs/secrets in payloads):
 
@@ -58,9 +68,20 @@ Health endpoints (no URLs/secrets in payloads):
 ```text
 users ──< projects        (user_id FK, ON DELETE CASCADE)
   id UUID PK, email unique, display_name, is_active, created_at, updated_at
-projects
+projects ──< model_assets (project_id FK CASCADE; user_id FK CASCADE)
   id UUID PK, user_id FK, name, description?, created_at, updated_at
+model_assets
+  id UUID PK, project_id, user_id, original_filename, format (glb|gltf),
+  content_type, size_bytes, sha256, storage_key, status
+  (processing|ready|failed), mesh/primitive/material/texture/node counts,
+  bounding_box_min/max, dimensions, error_message?, timestamps
 ```
+
+Uploads stream to a temp file (size-capped, hashed), are content-validated
+(parser checks magic/JSON, rejects external GLTF resources and mesh-less
+files), stored via the storage abstraction, and processed by the Celery
+`preparation` queue into the metadata fields above. The viewer loads the
+actual stored bytes from `GET /models/{id}/content`.
 
 Future stages add assets, scene configs/presets, render jobs, and outputs —
 each with `user_id` ownership from its first migration (ADR-0003).
@@ -77,8 +98,9 @@ never imports application packages (ADR-0002). Default engine: Eevee.
 ## Infrastructure
 
 Root `docker-compose.yml` runs Postgres 16, Redis 7, API (runs
-`alembic upgrade head` on start), Celery worker, and web. No storage
-service yet — MinIO's public images were withdrawn upstream (ADR-0004
-amendment); the local S3-compatible backend is picked in Stage 2. Container images pin Python 3.12 / Node 22 — host versions are
+`alembic upgrade head` on start), Celery worker (system + preparation
+queues), and web. Stage 2 storage is the shared `storage_data` volume
+(API + worker); set `STORAGE_BACKEND=s3` for an S3-compatible backend
+(ADR-0004 amendment: MinIO's public images were withdrawn upstream). Container images pin Python 3.12 / Node 22 — host versions are
 not the source of truth. All credentials come from `.env` (see
 `.env.example`); nothing secret is committed.
