@@ -68,6 +68,23 @@ positions), and persists config + prepared scene on the asset.
 Endpoints: `app/services/scene_preparation.py` (backend) and
 `viewer-math.ts` (frontend) implement the same framing/rotation math.
 
+Stage 4 rendering: `POST /render-jobs` (optional `Idempotency-Key` header
+replays the existing job), `GET /render-jobs/{id}`,
+`GET /render-jobs/{id}/results`, `GET .../outputs/{oid}/content`,
+`POST /render-jobs/{id}/cancel`. Job states:
+`queued → validating → processing → rendering → uploading → completed |
+partially_completed | failed | cancelled`, with measurable progress parsed
+from Blender stdout. The dedicated `blender-worker` service (own image,
+Blender 4.5.18 pinned + checksum-verified, Mesa for headless Eevee,
+memory/PID limits, concurrency 1) consumes the `rendering` queue; its
+Celery task launches Blender as a subprocess with a scrubbed environment
+(no app secrets) and a JSON contract (`workers/blender/render.py` →
+PNG + manifest.json). Transient failures (crashes/OOM/storage) retry up
+to `RENDER_MAX_ATTEMPTS` (default 2 total attempts); validation failures
+do not. Jobs are claimed atomically so duplicate deliveries no-op.
+Output is capped backend-side (`RENDER_MAX_PIXELS`, default 4096²;
+Eevee ≤512 / Cycles ≤1024 samples).
+
 Health endpoints (no URLs/secrets in payloads):
 
 - `GET /api/v1/health` — aggregate `{status, app, checks{database, redis}}`; 200 / 503.
@@ -85,7 +102,15 @@ model_assets
   id UUID PK, project_id, user_id, original_filename, format (glb|gltf),
   content_type, size_bytes, sha256, storage_key, status
   (processing|ready|failed), mesh/primitive/material/texture/node counts,
-  bounding_box_min/max, dimensions, error_message?, timestamps
+  bounding_box_min/max, dimensions, error_message?, scene_config?,
+  prepared_scene?, timestamps
+render_jobs ──< render_outputs
+  jobs: id, model_id, user_id, status (9-state machine above), config
+  (JSON snapshot), angle_name, engine, width/height, progress?,
+  attempt_count, idempotency_key (unique per user), blender_version?,
+  error_message?, started/finished timestamps
+  outputs: id, job_id, user_id, angle_name, filename, format, size_bytes,
+  sha256, storage_key, timestamps
 ```
 
 Uploads stream to a temp file (size-capped, hashed), are content-validated
