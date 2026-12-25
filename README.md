@@ -123,7 +123,7 @@ npm run build
 
 - [x] Stage 1 — Foundation
 - [x] Stage 2 — 3D upload & viewer (GLB/GLTF only; local storage behind the S3 abstraction)
-- [ ] Stage 3 — Automatic scene preparation
+- [x] Stage 3 — Automatic scene preparation (shared SceneConfig, auto framing, orientation, lighting/background controls)
 - [ ] Stage 4 — Blender rendering engine (Eevee default)
 - [ ] Stage 5 — Presets & multi-angle generation
 - [ ] Stage 6 — AI scene assistant & AI backgrounds

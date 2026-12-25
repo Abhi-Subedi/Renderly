@@ -28,9 +28,10 @@ Browser ── Next.js (apps/web)
 - Routes:
   - `/` — light marketing landing page.
   - `/dashboard` — create/list projects (real API via TanStack Query).
-  - `/workspace/[projectId]` — Stage 2 workspace: drag-and-drop GLB/GLTF
-    upload (progress + cancel), model list, Three.js viewport (orbit/zoom/
-    pan, fit, camera reset), settings placeholder (Stage 5), status bar.
+  - `/workspace/[projectId]` — workspace: drag-and-drop GLB/GLTF upload
+    (progress + cancel), model list, Three.js viewport (orbit/zoom/pan,
+    fit, camera reset), Stage 3 scene controls (camera/angles/orientation/
+    lighting/background/ground/shadows/output — live preview), status bar.
   - `/settings` — read-only stub-user profile (real auth in Stage 7).
 - `(app)/layout.tsx` is the dark shell: sidebar nav + a **real** server-side
   API health probe. TanStack Query handles server state; Zustand holds
@@ -56,6 +57,16 @@ limit + SHA-256, content-validated, then processed asynchronously),
 `GET /projects/{id}/models`. Projects: `POST/GET /projects`,
 `GET /projects/{id}`. All access is scoped to the stub user until
 Stage 7 auth; other users' resources return 404.
+
+Stage 3 scene preparation: one versioned `SceneConfig` (Pydantic in
+`app/schemas/scene.py`, mirrored in `scene-config.ts`) drives preview now
+and Blender renders from Stage 4. `GET /models/{id}/scene` returns the
+prepared scene for the saved/default config; `POST
+/models/{id}/scene-preparation` validates, computes (rotated bounds,
+ground height, perspective/orthographic fit distance, per-angle camera
+positions), and persists config + prepared scene on the asset.
+Endpoints: `app/services/scene_preparation.py` (backend) and
+`viewer-math.ts` (frontend) implement the same framing/rotation math.
 
 Health endpoints (no URLs/secrets in payloads):
 
