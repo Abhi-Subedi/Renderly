@@ -70,9 +70,17 @@ def _world_bounds(objects):
     return lo, hi
 
 
-def _add_sun(name, location, target, energy, shadows):
+def _add_sun(name, location, target, energy, shadows, color_hex="#ffffff", softness=0.5):
     data = bpy.data.lights.new(name=name, type="SUN")
     data.energy = energy
+    try:
+        data.color = _srgb_to_linear(color_hex)
+    except Exception:
+        pass
+    try:
+        data.angle = 0.01 + float(softness) * 0.3
+    except Exception:
+        pass
     try:
         data.use_shadow = shadows  # Eevee
     except Exception:
@@ -88,7 +96,7 @@ def _add_sun(name, location, target, energy, shadows):
     return obj
 
 
-def _configure_world(scene, bg):
+def _configure_world(scene, bg, env_image_path=None, env_strength=1.0):
     world = bpy.data.worlds.new("RenderlyWorld") if not scene.world else scene.world
     scene.world = world
     world.use_nodes = True
@@ -97,7 +105,6 @@ def _configure_world(scene, bg):
     nodes.clear()
     out = nodes.new("ShaderNodeOutputWorld")
     background = nodes.new("ShaderNodeBackground")
-    links.new(background.outputs["Background"], out.inputs["Surface"])
 
     if bg["type"] == "gradient":
         tex = nodes.new("ShaderNodeTexCoord")
@@ -112,6 +119,27 @@ def _configure_world(scene, bg):
         color = bg.get("color", "#18181b") if bg["type"] == "solid" else "#000000"
         background.inputs["Color"].default_value = (*_srgb_to_linear(color), 1.0)
     background.inputs["Strength"].default_value = 1.0
+
+    if env_image_path and Path(env_image_path).exists():
+        # HDRI lights the scene for non-camera rays; camera rays keep the
+        # chosen backdrop. Backdrop images are never used as HDRI here.
+        env_tex = nodes.new("ShaderNodeTexImage")
+        env_tex.image = bpy.data.images.load(str(env_image_path))
+        try:
+            env_tex.projection = "SPHERE"
+        except Exception:
+            pass
+        env_bg = nodes.new("ShaderNodeBackground")
+        env_bg.inputs["Strength"].default_value = float(env_strength)
+        links.new(env_tex.outputs["Color"], env_bg.inputs["Color"])
+        light_path = nodes.new("ShaderNodeLightPath")
+        mix = nodes.new("ShaderNodeMixShader")
+        links.new(light_path.outputs["Is Camera Ray"], mix.inputs["Fac"])
+        links.new(env_bg.outputs["Background"], mix.inputs[1])
+        links.new(background.outputs["Background"], mix.inputs[2])
+        links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    else:
+        links.new(background.outputs["Background"], out.inputs["Surface"])
 
 
 def _set_engine(scene, quality):
@@ -228,9 +256,18 @@ def render(job: dict) -> dict:
 
     # Lights (positions in Blender space relative to actual bounds).
     shadows = bool(lighting.get("shadows_enabled", True))
-    _add_sun("Key", center + Vector((0.6, -0.7, 1.0)).normalized() * radius * 4, center, lighting["key_intensity"], shadows)
-    _add_sun("Fill", center + Vector((-0.8, 0.4, 0.5)).normalized() * radius * 4, center, lighting["fill_intensity"], False)
-    _add_sun("Rim", center + Vector((-0.4, 0.9, 0.6)).normalized() * radius * 4, center, lighting["rim_intensity"], False)
+    softness = float(lighting.get("shadow_softness", 0.5))
+    # Key direction from config (glTF az/el converted to Blender coords).
+    kaz = math.radians(lighting.get("key_azimuth_deg", 35.0))
+    kel = math.radians(lighting.get("key_elevation_deg", 50.0))
+    key_dir_gltf = Vector((math.sin(kaz) * math.cos(kel), math.sin(kel), math.cos(kaz) * math.cos(kel)))
+    key_dir = Vector((key_dir_gltf.x, -key_dir_gltf.z, key_dir_gltf.y)).normalized()
+    _add_sun("Key", center + key_dir * radius * 4, center, lighting["key_intensity"], shadows,
+             lighting.get("key_color", "#ffffff"), softness)
+    _add_sun("Fill", center + Vector((-0.8, 0.4, 0.5)).normalized() * radius * 4, center, lighting["fill_intensity"], False,
+             lighting.get("fill_color", "#dbeafe"), softness)
+    _add_sun("Rim", center + Vector((-0.4, 0.9, 0.6)).normalized() * radius * 4, center, lighting["rim_intensity"], False,
+             lighting.get("rim_color", "#ffffff"), softness)
 
     # Ground plane at the rotated bounds' lowest Z in Blender space.
     if config["ground"].get("enabled", True):
@@ -280,16 +317,31 @@ def render(job: dict) -> dict:
         mat.node_tree.links.new(emission.outputs["Emission"], nodes["Material Output"].inputs["Surface"])
         backdrop.data.materials.append(mat)
 
-    _configure_world(scene, config["background"])
+    _configure_world(
+        scene,
+        config["background"],
+        env_image_path=job.get("environment_image_path"),
+        env_strength=lighting.get("environment_intensity", 0.6),
+    )
+    try:
+        scene.view_settings.exposure = float(lighting.get("exposure", 0.0))
+    except Exception:
+        pass
 
     engine_used = _set_engine(scene, quality)
     scene.render.resolution_x = int(output_cfg["width"])
     scene.render.resolution_y = int(output_cfg["height"])
     scene.render.resolution_percentage = 100
     scene.render.film_transparent = config["background"]["type"] == "transparent"
-    scene.render.image_settings.file_format = "PNG"
-    scene.render.image_settings.color_mode = "RGBA" if scene.render.film_transparent else "RGB"
-    scene.render.image_settings.compression = 15
+    out_format = output_cfg.get("format", "png")
+    if out_format == "jpeg":
+        scene.render.image_settings.file_format = "JPEG"
+        scene.render.image_settings.quality = 90
+        scene.render.image_settings.color_mode = "RGB"
+    else:
+        scene.render.image_settings.file_format = "PNG"
+        scene.render.image_settings.color_mode = "RGBA" if scene.render.film_transparent else "RGB"
+        scene.render.image_settings.compression = 15
     scene.render.filepath = str(job["output_path"])
 
     bpy.ops.render.render(write_still=True)
