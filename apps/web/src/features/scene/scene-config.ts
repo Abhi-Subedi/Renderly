@@ -33,10 +33,12 @@ export interface LightingConfig {
 }
 
 export interface BackgroundConfig {
-  type: "solid" | "gradient" | "transparent";
+  type: "solid" | "gradient" | "transparent" | "image";
   color: string;
   gradient_from: string;
   gradient_to: string;
+  image_id: string | null;
+  image_url: string | null;
 }
 
 export interface GroundConfig {
@@ -94,6 +96,8 @@ export function defaultSceneConfig(): SceneConfig {
       color: "#18181b",
       gradient_from: "#27272a",
       gradient_to: "#09090b",
+      image_id: null,
+      image_url: null,
     },
     ground: { enabled: true, color: "#232326" },
     output: { width: 1024, height: 1024, format: "png" },

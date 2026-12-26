@@ -299,10 +299,16 @@ export function SceneControls({
             <option value="solid">Solid color</option>
             <option value="gradient">Gradient</option>
             <option value="transparent">Transparent</option>
+            <option value="image">AI image</option>
           </select>
         </label>
         {config.background.type === "solid" && (
           <ColorRow label="Color" value={config.background.color} disabled={disabled} onChange={(v) => set({ background: { ...config.background, color: v } })} />
+        )}
+        {config.background.type === "image" && (
+          <p className="text-xs text-muted-foreground">
+            AI backdrop applied from the AI panel above. Generate or change it there.
+          </p>
         )}
         {config.background.type === "gradient" && (
           <>

@@ -7,6 +7,7 @@ import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from 
 import * as THREE from "three";
 
 import { Button } from "@/components/ui/button";
+import { aiBackgroundUrl } from "@/lib/api";
 import type { SceneConfig } from "@/features/scene/scene-config";
 
 import {
@@ -301,12 +302,23 @@ class ModelErrorBoundary extends Component<{ children: ReactNode }, BoundaryStat
 
 export function ModelViewer({ url, config }: { url: string; config: SceneConfig }) {
   const isOrtho = config.camera.type === "orthographic";
+  const bgImageUrl =
+    config.background.type === "image"
+      ? (config.background.image_url ??
+        (config.background.image_id ? aiBackgroundUrl(config.background.image_id) : null))
+      : null;
   const wrapperStyle =
     config.background.type === "gradient"
       ? {
           background: `linear-gradient(180deg, ${config.background.gradient_from}, ${config.background.gradient_to})`,
         }
-      : undefined;
+      : bgImageUrl
+        ? {
+            backgroundImage: `url(${bgImageUrl})`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+          }
+        : undefined;
 
   return (
     <ModelErrorBoundary>

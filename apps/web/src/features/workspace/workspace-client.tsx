@@ -43,6 +43,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatBytes, uploadModelFile, validateModelFile } from "@/lib/upload";
 import { SceneControls } from "@/features/scene/scene-controls";
+import { AIPanel } from "@/features/ai/ai-panel";
 import { PresetGallery } from "@/features/presets/preset-gallery";
 import {
   STANDARD_ANGLE_NAMES,
@@ -515,6 +516,12 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
 
         {/* Right: scene controls (Stage 3) + processed details */}
         <section aria-label="Scene controls and model details" className="flex flex-col gap-4">
+          <AIPanel
+            modelId={selected?.id ?? null}
+            config={sceneConfig}
+            disabled={selected?.status !== "ready"}
+            onApplyConfig={handleConfigChange}
+          />
           <PresetGallery
             presets={presetsQuery.data ?? []}
             loading={presetsQuery.isLoading}

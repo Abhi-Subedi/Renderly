@@ -280,6 +280,69 @@ export function batchZipUrl(batchId: string): string {
   return `${API_BASE_URL}/api/v1/render-batches/${batchId}/download-zip`;
 }
 
+export interface ConversationMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface SceneProposal {
+  summary: string;
+  config: SceneConfig;
+  changes: { path: string; from: unknown; to: unknown }[];
+  warnings: string[];
+}
+
+export interface AIBackground {
+  id: string;
+  user_id: string;
+  model_id: string | null;
+  prompt: string;
+  provider: string;
+  status: string;
+  width: number | null;
+  height: number | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function proposeScene(payload: {
+  prompt: string;
+  current_config: SceneConfig;
+  messages: ConversationMessage[];
+}): Promise<SceneProposal> {
+  return apiFetch<SceneProposal>("/api/v1/ai/scene-assistant", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createAIBackground(payload: {
+  model_id?: string | null;
+  prompt: string;
+}): Promise<AIBackground> {
+  return apiFetch<AIBackground>("/api/v1/ai/backgrounds", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getAIBackground(backgroundId: string): Promise<AIBackground> {
+  return apiFetch<AIBackground>(`/api/v1/ai/backgrounds/${backgroundId}`);
+}
+
+export function cancelAIBackground(backgroundId: string): Promise<AIBackground> {
+  return apiFetch<AIBackground>(`/api/v1/ai/backgrounds/${backgroundId}/cancel`, {
+    method: "POST",
+  });
+}
+
+export function aiBackgroundUrl(backgroundId: string): string {
+  return `${API_BASE_URL}/api/v1/ai/backgrounds/${backgroundId}/content`;
+}
+
 export function modelContentUrl(modelId: string): string {
   return `${API_BASE_URL}/api/v1/models/${modelId}/content`;
 }
