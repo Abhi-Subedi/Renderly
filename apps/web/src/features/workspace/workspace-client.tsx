@@ -27,6 +27,7 @@ import {
   deleteModel,
   deleteRenderOutput,
   getProject,
+  getProjectHistory,
   getRenderBatch,
   getRenderBatchResults,
   isActiveBatchStatus,
@@ -177,6 +178,11 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
     },
   });
   const batchResults = batchResultsQuery.data;
+  const historyQuery = useQuery({
+    queryKey: ["project-history", projectId],
+    queryFn: () => getProjectHistory(projectId),
+  });
+  const history = historyQuery.data;
 
   function handleConfigChange(next: SceneConfig) {
     setSceneConfig(next);
@@ -767,6 +773,75 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {/* Project history (Stage 7) */}
+      {history && (
+        <section aria-label="Project history" className="border-t border-border px-4 py-4">
+          <h2 className="text-sm font-medium">Project history</h2>
+          <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div>
+              <h3 className="text-xs font-medium text-muted-foreground">Render jobs ({history.render_jobs.length})</h3>
+              {history.render_jobs.length === 0 ? (
+                <p className="mt-1 text-xs text-muted-foreground">No renders yet.</p>
+              ) : (
+                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                  {history.render_jobs.slice(0, 8).map((job) => (
+                    <li key={job.id} className="truncate">
+                      {ANGLE_LABELS[job.angle_name] ?? job.angle_name} · {job.status} ·{" "}
+                      {new Date(job.created_at).toLocaleDateString()}
+                      {job.preset_id ? ` · ${job.preset_id}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
+              <h3 className="text-xs font-medium text-muted-foreground">Batches ({history.render_batches.length})</h3>
+              {history.render_batches.length === 0 ? (
+                <p className="mt-1 text-xs text-muted-foreground">No batches yet.</p>
+              ) : (
+                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                  {history.render_batches.slice(0, 8).map((b) => (
+                    <li key={b.id} className="truncate">
+                      {b.preset_id ? `${b.preset_id} v${b.preset_version ?? ""}` : "Custom"} ·{" "}
+                      {b.status} ({b.completed_count}/{b.total_count}) ·{" "}
+                      {new Date(b.created_at).toLocaleDateString()}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
+              <h3 className="text-xs font-medium text-muted-foreground">AI backgrounds ({history.ai_backgrounds.length})</h3>
+              {history.ai_backgrounds.length === 0 ? (
+                <p className="mt-1 text-xs text-muted-foreground">None generated yet.</p>
+              ) : (
+                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                  {history.ai_backgrounds.slice(0, 8).map((bg) => (
+                    <li key={bg.id} className="truncate">
+                      {bg.status} · {bg.prompt} · {new Date(bg.created_at).toLocaleDateString()}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
+              <h3 className="text-xs font-medium text-muted-foreground">AI proposals ({history.ai_proposals.length})</h3>
+              {history.ai_proposals.length === 0 ? (
+                <p className="mt-1 text-xs text-muted-foreground">No AI proposals yet.</p>
+              ) : (
+                <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
+                  {history.ai_proposals.slice(0, 8).map((p) => (
+                    <li key={p.id} className="truncate" title={p.prompt}>
+                      “{p.prompt}” · {new Date(p.created_at).toLocaleDateString()}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
         </section>
       )}
 

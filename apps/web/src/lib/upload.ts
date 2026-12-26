@@ -60,6 +60,7 @@ export function uploadModelFile(
     const cleanup = () => options.signal?.removeEventListener("abort", onAbort);
 
     xhr.open("POST", `${API_BASE_URL}/api/v1/models`);
+    xhr.withCredentials = true;
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) {
         options.onProgress?.(Math.round((event.loaded / event.total) * 100));

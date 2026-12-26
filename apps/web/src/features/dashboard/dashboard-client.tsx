@@ -1,13 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, FolderOpen, Loader2, Plus } from "lucide-react";
+import { ArrowRight, FolderOpen, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { createProject, listProjects } from "@/lib/api";
+import { createProject, deleteProject, listProjects, renameProject } from "@/lib/api";
 
 export function DashboardClient() {
   const queryClient = useQueryClient();
@@ -24,6 +24,22 @@ export function DashboardClient() {
       setName("");
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
     },
+  });
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+
+  const renameMutation = useMutation({
+    mutationFn: ({ id, name: newName }: { id: string; name: string }) =>
+      renameProject(id, newName),
+    onSuccess: () => {
+      setEditingId(null);
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteProject(id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["projects"] }),
   });
 
   const onSubmit = (e: FormEvent) => {
@@ -104,20 +120,81 @@ export function DashboardClient() {
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {projects.map((project) => (
-            <li key={project.id}>
-              <Link
-                href={`/workspace/${project.id}`}
-                className="group flex items-center justify-between gap-3 rounded-xl border border-border p-4 transition-colors hover:bg-muted/50"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">{project.name}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {new Date(project.created_at).toLocaleDateString()}
-                    {project.description ? ` · ${project.description}` : ""}
-                  </span>
-                </span>
-                <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-              </Link>
+            <li key={project.id} className="rounded-xl border border-border p-4">
+              {editingId === project.id ? (
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (editName.trim()) renameMutation.mutate({ id: project.id, name: editName.trim() });
+                  }}
+                >
+                  <Input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    aria-label="Project name"
+                    maxLength={200}
+                    autoFocus
+                  />
+                  <Button type="submit" size="sm" disabled={renameMutation.isPending}>
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditingId(null)}
+                  >
+                    Cancel
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <Link
+                    href={`/workspace/${project.id}`}
+                    className="group flex items-center justify-between gap-3"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium">{project.name}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {project.model_count} model{project.model_count === 1 ? "" : "s"} ·{" "}
+                        {project.render_count} render{project.render_count === 1 ? "" : "s"} ·{" "}
+                        {new Date(project.created_at).toLocaleDateString()}
+                        {project.description ? ` · ${project.description}` : ""}
+                      </span>
+                    </span>
+                    <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                  </Link>
+                  <div className="mt-3 flex gap-2 border-t border-border pt-3">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setEditingId(project.id);
+                        setEditName(project.name);
+                      }}
+                    >
+                      <Pencil /> Rename
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={deleteMutation.isPending}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Delete project "${project.name}" and all its models and renders? This cannot be undone.`,
+                          )
+                        ) {
+                          deleteMutation.mutate(project.id);
+                        }
+                      }}
+                    >
+                      <Trash2 className="text-red-300" /> Delete
+                    </Button>
+                  </div>
+                </>
+              )}
             </li>
           ))}
         </ul>

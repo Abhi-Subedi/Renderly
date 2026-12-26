@@ -42,7 +42,7 @@ export function AIPanel({ modelId, config, disabled, onApplyConfig }: AIPanelPro
 
   const proposalMutation = useMutation({
     mutationFn: (text: string) =>
-      proposeScene({ prompt: text, current_config: config, messages }),
+      proposeScene({ prompt: text, current_config: config, messages, model_id: modelId }),
     onSuccess: (result, text) => {
       setProposal(result);
       setProposalApplied(false);

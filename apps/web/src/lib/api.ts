@@ -8,8 +8,26 @@ export interface Project {
   user_id: string;
   name: string;
   description: string | null;
+  model_count: number;
+  render_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  display_name: string | null;
+  created_at: string;
+}
+
+export interface ProjectHistory {
+  project: Project;
+  models: ModelAsset[];
+  render_jobs: RenderJob[];
+  render_batches: RenderBatch[];
+  ai_backgrounds: AIBackground[];
+  ai_proposals: { id: string; model_id: string | null; prompt: string; summary: string; created_at: string }[];
 }
 
 export interface ModelAsset {
@@ -45,7 +63,10 @@ export class ApiError extends Error {
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, init);
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    credentials: "include",
+    ...init,
+  });
   if (!response.ok) {
     let detail = `Request failed (${response.status})`;
     try {
@@ -74,6 +95,62 @@ export function createProject(name: string): Promise<Project> {
 
 export function getProject(projectId: string): Promise<Project> {
   return apiFetch<Project>(`/api/v1/projects/${projectId}`);
+}
+
+export function renameProject(projectId: string, name: string): Promise<Project> {
+  return apiFetch<Project>(`/api/v1/projects/${projectId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function deleteProject(projectId: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/projects/${projectId}`, { method: "DELETE" });
+}
+
+export function getProjectHistory(projectId: string): Promise<ProjectHistory> {
+  return apiFetch<ProjectHistory>(`/api/v1/projects/${projectId}/history`);
+}
+
+export function registerUser(email: string, password: string): Promise<AuthUser> {
+  return apiFetch<AuthUser>("/api/v1/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function loginUser(email: string, password: string): Promise<AuthUser> {
+  return apiFetch<AuthUser>("/api/v1/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function logoutUser(): Promise<void> {
+  return apiFetch<void>("/api/v1/auth/logout", { method: "POST" });
+}
+
+export function getMe(): Promise<AuthUser> {
+  return apiFetch<AuthUser>("/api/v1/auth/me");
+}
+
+export function forgotPassword(email: string): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPassword(token: string, password: string): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>("/api/v1/auth/reset-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, password }),
+  });
 }
 
 export function listProjectModels(projectId: string): Promise<ModelAsset[]> {
@@ -117,6 +194,8 @@ export interface RenderJob {
   user_id: string;
   status: string;
   angle_name: string;
+  preset_id: string | null;
+  preset_version: string | null;
   engine: string;
   width: number;
   height: number;
@@ -310,6 +389,7 @@ export function proposeScene(payload: {
   prompt: string;
   current_config: SceneConfig;
   messages: ConversationMessage[];
+  model_id?: string | null;
 }): Promise<SceneProposal> {
   return apiFetch<SceneProposal>("/api/v1/ai/scene-assistant", {
     method: "POST",
