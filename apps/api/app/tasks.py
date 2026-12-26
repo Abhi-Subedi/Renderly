@@ -180,6 +180,7 @@ def _render_attempt(job_id: UUID, maker, engine) -> str:
                     raise RenderError("Model file is missing from storage.", kind="validation")
                 config = SceneConfig(**job.config)
                 angle_name = job.angle_name
+                job_user_id = job.user_id
                 model_id = model.id
                 fmt = model.format
                 bbox_min, bbox_max = model.bounding_box_min, model.bounding_box_max
@@ -198,6 +199,36 @@ def _render_attempt(job_id: UUID, maker, engine) -> str:
                 raise RenderError(str(exc), kind="validation") from exc
             angle = next((a for a in prepared.angles if a.name == angle_name), prepared.angles[0])
 
+            # AI backdrop (Stage 6): resolve + stage the stored image.
+            background_image_path: str | None = None
+            if config.background.type == "image":
+                from app.models.ai_background import AIBackground
+
+                if not config.background.image_id:
+                    raise RenderError(
+                        "Background type is 'image' but no image_id is set.", kind="validation"
+                    )
+                try:
+                    bg_uuid = UUID(str(config.background.image_id))
+                except ValueError as exc:
+                    raise RenderError("Invalid background image_id.", kind="validation") from exc
+                with maker() as session:
+                    bg = session.get(AIBackground, bg_uuid)
+                    if (
+                        bg is None
+                        or bg.user_id != job_user_id
+                        or bg.status != "completed"
+                        or not bg.storage_key
+                        or not storage.exists(bg.storage_key)
+                    ):
+                        raise RenderError(
+                            "AI background image is missing or not ready.", kind="validation"
+                        )
+                    bg_key = bg.storage_key
+                bg_path = Path(workdir) / "background.png"
+                bg_path.write_bytes(storage.read_bytes(bg_key))
+                background_image_path = str(bg_path)
+
             output_path = Path(workdir) / "output.png"
             job_payload = {
                 "config": config.model_dump(mode="json"),
@@ -205,6 +236,7 @@ def _render_attempt(job_id: UUID, maker, engine) -> str:
                 "angle_name": angle.name,
                 "model_path": str(model_path),
                 "output_path": str(output_path),
+                "background_image_path": background_image_path,
             }
             job_json_path = Path(workdir) / "job.json"
             job_json_path.write_text(json.dumps(job_payload), encoding="utf-8")
@@ -374,6 +406,104 @@ def render_model(job_id: str) -> str:
                     session.commit()
         except Exception:  # noqa: BLE001
             logger.exception("Could not mark render job %s failed", job_id)
+        try:
+            _sync_batch_status(maker, UUID(job_id))
+        except Exception:  # noqa: BLE001
+            logger.exception("Failed to sync batch status for job %s", job_id)
+        return "failed"
+    finally:
+        engine.dispose()
+
+
+def _generate_background_sync(background_id: UUID, maker) -> str:
+    import struct
+    import tempfile
+    from pathlib import Path
+
+    from app.models.ai_background import AIBackground
+    from app.services.ai import AIProviderError, AIUnavailable
+    from app.services.ai_backgrounds import get_image_provider
+    from app.storage import get_storage
+
+    with maker() as session:
+        bg = session.get(AIBackground, background_id)
+        if bg is None:
+            return "missing"
+        if bg.status in ("completed", "failed"):
+            return bg.status
+        if bg.cancel_requested:
+            bg.status = "failed"
+            bg.error_message = "Cancelled by user."
+            session.commit()
+            return "failed"
+        bg.status = "processing"
+        session.commit()
+        prompt = bg.prompt
+        user_id = bg.user_id
+
+    try:
+        data = get_image_provider().generate(prompt)
+    except (AIUnavailable, AIProviderError) as exc:
+        with maker() as session:
+            bg = session.get(AIBackground, background_id)
+            if bg is not None:
+                bg.status = "failed"
+                bg.error_message = str(exc)[:2000]
+                session.commit()
+        return "failed"
+
+    with maker() as session:
+        bg = session.get(AIBackground, background_id)
+        if bg is None or bg.cancel_requested:
+            if bg is not None:
+                bg.status = "failed"
+                bg.error_message = "Cancelled by user."
+                session.commit()
+            return "failed"
+
+    width = height = None
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        width, height = struct.unpack(">II", data[16:24])
+
+    key = f"ai-backgrounds/{background_id}.png"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
+        tmp.write(data)
+        tmp_path = tmp.name
+    try:
+        get_storage().save_file(tmp_path, key, "image/png")
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Failed to store AI background %s", background_id)
+        with maker() as session:
+            bg = session.get(AIBackground, background_id)
+            if bg is not None:
+                bg.status = "failed"
+                bg.error_message = f"Storage upload failed: {exc}"[:2000]
+                session.commit()
+        return "failed"
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
+
+    with maker() as session:
+        bg = session.get(AIBackground, background_id)
+        bg.status = "completed"
+        bg.storage_key = key
+        bg.width = width
+        bg.height = height
+        bg.error_message = None
+        bg.user_id = user_id
+        session.commit()
+    return "completed"
+
+
+@celery_app.task(name="app.tasks.generate_ai_background")
+def generate_ai_background(background_id: str) -> str:
+    from app.db.sync_session import make_sync_sessionmaker
+
+    engine, maker = make_sync_sessionmaker()
+    try:
+        return _generate_background_sync(UUID(background_id), maker)
+    except Exception:  # noqa: BLE001
+        logger.exception("generate_ai_background crashed for %s", background_id)
         return "failed"
     finally:
         engine.dispose()

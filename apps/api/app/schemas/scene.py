@@ -59,10 +59,14 @@ class LightingConfig(BaseModel):
 
 
 class BackgroundConfig(BaseModel):
-    type: Literal["solid", "gradient", "transparent"] = "solid"
+    type: Literal["solid", "gradient", "transparent", "image"] = "solid"
     color: str = "#18181b"
     gradient_from: str = "#27272a"
     gradient_to: str = "#09090b"
+    # AI-generated background (Stage 6): referenced by id; the render
+    # worker resolves the stored bytes — the model itself is never altered.
+    image_id: str | None = None
+    image_url: str | None = None
 
     @field_validator("color", "gradient_from", "gradient_to")
     @classmethod

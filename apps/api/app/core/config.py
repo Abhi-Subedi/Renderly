@@ -50,6 +50,16 @@ class Settings(BaseSettings):
     render_max_attempts: int = 2
     render_max_pixels: int = 16_777_216  # 4096x4096 hard cap (backend-validated)
 
+    # AI providers (Stage 6). Credentials stay on the backend.
+    # ai_provider: "disabled" (default) | "openai" | "fake" (local dev/test
+    # deterministic provider — clearly not a real model; see services/ai.py).
+    ai_provider: str = "disabled"
+    ai_timeout_seconds: int = 60
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    ai_model: str = "gpt-4o-mini"
+    openai_image_model: str = "gpt-image-1"
+
     # Development stub user. Real authentication arrives in Stage 7
     # (see docs/adr/0003-auth-deferred-user-ownership.md). This value is
     # only used to seed/check the local dev user in later stages.
