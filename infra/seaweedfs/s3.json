@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "admin",
+      "credentials": [
+        {
+          "accessKey": "renderly_minio_user",
+          "secretKey": "renderly_dev_password"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "ListBucket", "GetBucketLocation"]
+    }
+  ]
+}
