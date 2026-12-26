@@ -57,7 +57,7 @@ export function PresetGallery({
 }: PresetGalleryProps) {
   const [customName, setCustomName] = useState("");
   return (
-    <section aria-label="Rendering presets" className="rounded-xl border border-border p-4">
+    <section aria-label="Rendering presets" className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-3">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-medium">Presets</h2>
         {appliedPresetId && (

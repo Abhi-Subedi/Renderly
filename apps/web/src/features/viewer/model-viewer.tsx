@@ -3,7 +3,7 @@
 import { OrbitControls, OrthographicCamera, useGLTF, useProgress } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { AlertTriangle, Loader2, RotateCcw } from "lucide-react";
-import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 
 import { Button } from "@/components/ui/button";
@@ -146,7 +146,45 @@ function CameraRig({
   return null;
 }
 
+/**
+ * Fetches the model bytes through the credentialed API client (the
+ * session cookie is required since Stage 7; Three's loader cannot send
+ * it cross-origin), then hands GLTFLoader a blob URL.
+ */
 function SceneContent({ url, config }: { url: string; config: SceneConfig }) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<Error | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setBlobUrl(null);
+    setFetchError(null);
+    fetch(url, { credentials: "include" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Could not load the model (${res.status}).`);
+        return res.blob();
+      })
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setBlobUrl(objectUrl);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setFetchError(err instanceof Error ? err : new Error("Model load failed"));
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [url]);
+
+  if (fetchError) throw fetchError;
+  if (!blobUrl) return null;
+  return <SceneContentInner url={blobUrl} config={config} />;
+}
+
+function SceneContentInner({ url, config }: { url: string; config: SceneConfig }) {
   const gltf = useGLTF(url);
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
 

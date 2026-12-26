@@ -8,10 +8,13 @@ import {
   Camera,
   Download,
   Layers,
+  LayoutGrid,
   Loader2,
   Maximize2,
+  Minimize2,
   RefreshCw,
-  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -103,6 +106,9 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
   const [sceneConfig, setSceneConfig] = useState<SceneConfig>(() => defaultSceneConfig());
   const [sceneSaving, setSceneSaving] = useState(false);
   const [sceneNotice, setSceneNotice] = useState<string | null>(null);
+  const [rightTab, setRightTab] = useState<"assistant" | "presets" | "scene">("scene");
+  const viewportRef = useRef<HTMLElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [batchId, setBatchId] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [selectedAngles, setSelectedAngles] = useState<string[]>([...STANDARD_ANGLE_NAMES]);
@@ -349,6 +355,59 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
     }
   }
 
+  // Blender-style viewport shortcuts (ignored while typing in fields).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (selected?.status !== "ready") return;
+      switch (e.key.toLowerCase()) {
+        case "f":
+          requestFit();
+          break;
+        case "r":
+          requestReset();
+          break;
+        case "1":
+          requestAngle(0, 10);
+          break;
+        case "3":
+          requestAngle(90, 10);
+          break;
+        case "7":
+          requestAngle(0, 80);
+          break;
+        case "0":
+          requestAngle(35, 20);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected?.status, requestFit, requestReset, requestAngle]);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void viewportRef.current?.requestFullscreen();
+    }
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
@@ -357,29 +416,55 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <div className="border-b border-border px-6 py-4">
-        <h1 className="truncate text-lg font-semibold tracking-tight">
-          {projectQuery.data?.name ?? "Workspace"}
-        </h1>
-        <p className="truncate font-mono text-xs text-muted-foreground">{projectId}</p>
-        {projectQuery.isError && (
-          <p className="mt-1 text-xs text-red-400">
-            Could not load this project — it may not exist for the stub user.
-          </p>
+    <div className="flex min-h-screen flex-col bg-neutral-950">
+      {/* Blender-style top header bar */}
+      <div className="flex h-11 items-center gap-3 border-b border-neutral-800 bg-neutral-900 px-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[13px] font-medium text-neutral-100">
+            {projectQuery.data?.name ?? "Workspace"}
+            {selected && (
+              <span className="ml-2 font-normal text-neutral-500">
+                / {selected.original_filename}
+              </span>
+            )}
+          </h1>
+        </div>
+        {appliedPreset && (
+          <span className="hidden rounded-full border border-neutral-700 px-2 py-0.5 text-[11px] text-neutral-300 md:inline">
+            {appliedPreset.name} v{appliedPreset.version}
+            {appliedPreset.customized ? " · customized" : ""}
+          </span>
         )}
+        <Button
+          size="sm"
+          className="h-7 shrink-0 bg-white text-[12px] font-medium text-neutral-950 hover:bg-neutral-200"
+          disabled={selected?.status !== "ready" || batchActive || selectedAngles.length === 0}
+          onClick={() => void handleRenderBatch()}
+        >
+          <Camera className="size-3.5" /> Render
+        </Button>
       </div>
+      {projectQuery.isError && (
+        <p className="border-b border-neutral-800 bg-neutral-900 px-3 py-2 text-xs text-red-400">
+          Could not load this project — it may not exist for your account.
+        </p>
+      )}
 
-      <div className="grid flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[280px_minmax(0,1fr)_300px]">
+      <div className="grid flex-1 grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_340px]">
         {/* Left: upload + model navigation */}
-        <section aria-label="Models" className="flex flex-col gap-4">
+        <section
+          aria-label="Models"
+          className="flex flex-col gap-3 border-b border-neutral-800 bg-neutral-900 p-3 lg:border-r lg:border-b-0"
+        >
           <div
             role="button"
             tabIndex={0}
             aria-label="Upload a GLB or GLTF model"
             className={cn(
-              "rounded-xl border border-dashed p-4 text-center transition-colors",
-              dragOver ? "border-primary bg-primary/10" : "border-border",
+              "rounded-lg border border-dashed p-4 text-center transition-colors",
+              dragOver
+                ? "border-neutral-400 bg-neutral-800"
+                : "border-neutral-700 bg-neutral-950/50 hover:border-neutral-500",
             )}
             onClick={() => fileInputRef.current?.click()}
             onKeyDown={(e) => {
@@ -431,9 +516,9 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
           {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
           {uploadNotice && <p className="text-xs text-emerald-300">{uploadNotice}</p>}
 
-          <div className="rounded-xl border border-border p-3">
-            <h2 className="flex items-center gap-2 px-1 text-sm font-medium">
-              <Layers className="size-4" /> Models
+          <div className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-2.5">
+            <h2 className="flex items-center gap-2 px-1 text-[11px] font-semibold tracking-wider text-neutral-300 uppercase">
+              <Layers className="size-3.5" /> Models
               <span className="text-xs text-muted-foreground">({models.length})</span>
             </h2>
             {modelsQuery.isLoading ? (
@@ -456,10 +541,10 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
                       type="button"
                       onClick={() => setSelectedId(model.id)}
                       className={cn(
-                        "min-w-0 flex-1 rounded-md px-2 py-2 text-left",
+                        "min-w-0 flex-1 rounded px-2 py-1.5 text-left transition-colors",
                         selected?.id === model.id
-                          ? "bg-primary text-primary-foreground"
-                          : "hover:bg-muted",
+                          ? "bg-neutral-700 text-white"
+                          : "text-neutral-300 hover:bg-neutral-800",
                       )}
                     >
                       <span className="flex items-center justify-between gap-2">
@@ -471,7 +556,7 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
                       <span
                         className={cn(
                           "text-xs",
-                          selected?.id === model.id ? "text-primary-foreground/70" : "text-muted-foreground",
+                          selected?.id === model.id ? "text-neutral-400" : "text-neutral-500",
                         )}
                       >
                         {model.format.toUpperCase()} · {formatBytes(model.size_bytes)}
@@ -498,26 +583,55 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
 
         {/* Center: viewport */}
         <section
+          ref={viewportRef}
           aria-label="3D viewport"
-          className="relative flex min-h-[420px] flex-col overflow-hidden rounded-xl border border-border bg-gradient-to-b from-muted/30 to-transparent lg:min-h-0"
+          className="relative flex min-h-[480px] flex-col overflow-hidden border-b border-neutral-800 bg-neutral-950 lg:min-h-[560px] lg:border-b-0"
         >
-          <div className="absolute top-3 right-3 z-10 flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={selected?.status !== "ready"}
-              onClick={requestFit}
+          {/* Viewport header overlay (Blender-style) */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between p-2">
+            <div className="pointer-events-auto flex items-center gap-1">
+              {[
+                { label: "Fit", title: "Fit model (F)", onClick: requestFit },
+                { label: "Reset", title: "Reset camera (R)", onClick: requestReset },
+              ].map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  title={b.title}
+                  disabled={selected?.status !== "ready"}
+                  onClick={b.onClick}
+                  className="h-7 rounded-md border border-neutral-700 bg-neutral-900/85 px-2 text-[11px] font-medium text-neutral-200 backdrop-blur transition-colors hover:bg-neutral-800 disabled:opacity-40"
+                >
+                  {b.label}
+                </button>
+              ))}
+              <span className="mx-1 h-4 w-px bg-neutral-700" aria-hidden="true" />
+              {[
+                { label: "Front", az: 0, el: 10, key: "1" },
+                { label: "Right", az: 90, el: 10, key: "3" },
+                { label: "Top", az: 0, el: 80, key: "7" },
+                { label: "¾", az: 35, el: 20, key: "0" },
+              ].map((v) => (
+                <button
+                  key={v.label}
+                  type="button"
+                  title={`${v.label} view (${v.key})`}
+                  disabled={selected?.status !== "ready"}
+                  onClick={() => requestAngle(v.az, v.el)}
+                  className="h-7 rounded-md border border-neutral-700 bg-neutral-900/85 px-2 text-[11px] font-medium text-neutral-200 backdrop-blur transition-colors hover:bg-neutral-800 disabled:opacity-40"
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              title={isFullscreen ? "Exit fullscreen" : "Fullscreen viewport"}
+              onClick={toggleFullscreen}
+              className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-md border border-neutral-700 bg-neutral-900/85 text-neutral-200 backdrop-blur transition-colors hover:bg-neutral-800"
             >
-              <Maximize2 /> Fit
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={selected?.status !== "ready"}
-              onClick={requestReset}
-            >
-              <RotateCcw /> Reset camera
-            </Button>
+              {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+            </button>
           </div>
 
           <div className="min-h-0 flex-1">
@@ -553,42 +667,77 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
           </div>
         </section>
 
-        {/* Right: scene controls (Stage 3) + processed details */}
-        <section aria-label="Scene controls and model details" className="flex flex-col gap-4">
-          <AIPanel
-            modelId={selected?.id ?? null}
-            config={sceneConfig}
-            disabled={selected?.status !== "ready"}
-            onApplyConfig={handleConfigChange}
-          />
-          <PresetGallery
-            presets={presetsQuery.data ?? []}
-            loading={presetsQuery.isLoading}
-            error={presetsQuery.isError}
-            appliedPresetId={appliedPreset?.id ?? null}
-            customized={appliedPreset?.customized ?? false}
-            disabled={selected?.status !== "ready"}
-            onApply={handleApplyPreset}
-            onReset={handleResetScene}
-            onSaveCustom={(presetName) => saveCustomMutation.mutate(presetName)}
-            onDeleteCustom={(presetId) => deleteCustomMutation.mutate(presetId)}
-            savingCustom={saveCustomMutation.isPending}
-          />
-          <SceneControls
-            config={sceneConfig}
-            recommendations={cameraRecsQuery.data?.recommendations}
-            onConfigChange={handleConfigChange}
-            onAngle={requestAngle}
-            onReset={handleResetScene}
-            onSave={() => void handleSaveScene()}
-            saving={sceneSaving}
-            disabled={selected?.status !== "ready"}
-          />
+        {/* Right: properties panel (Blender-style tabs) + pinned render card */}
+        <section
+          aria-label="Scene controls and model details"
+          className="flex flex-col gap-3 bg-neutral-900 p-3"
+        >
+          <div role="tablist" aria-label="Properties" className="flex gap-1">
+            {(
+              [
+                { id: "assistant", label: "Assistant", icon: Sparkles },
+                { id: "presets", label: "Presets", icon: LayoutGrid },
+                { id: "scene", label: "Scene", icon: SlidersHorizontal },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={rightTab === id}
+                onClick={() => setRightTab(id)}
+                className={cn(
+                  "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md text-[11px] font-medium transition-colors",
+                  rightTab === id
+                    ? "bg-neutral-700 text-white"
+                    : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100",
+                )}
+              >
+                <Icon className="size-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+
+          {rightTab === "assistant" && (
+            <AIPanel
+              modelId={selected?.id ?? null}
+              config={sceneConfig}
+              disabled={selected?.status !== "ready"}
+              onApplyConfig={handleConfigChange}
+            />
+          )}
+          {rightTab === "presets" && (
+            <PresetGallery
+              presets={presetsQuery.data ?? []}
+              loading={presetsQuery.isLoading}
+              error={presetsQuery.isError}
+              appliedPresetId={appliedPreset?.id ?? null}
+              customized={appliedPreset?.customized ?? false}
+              disabled={selected?.status !== "ready"}
+              onApply={handleApplyPreset}
+              onReset={handleResetScene}
+              onSaveCustom={(presetName) => saveCustomMutation.mutate(presetName)}
+              onDeleteCustom={(presetId) => deleteCustomMutation.mutate(presetId)}
+              savingCustom={saveCustomMutation.isPending}
+            />
+          )}
+          {rightTab === "scene" && (
+            <SceneControls
+              config={sceneConfig}
+              recommendations={cameraRecsQuery.data?.recommendations}
+              onConfigChange={handleConfigChange}
+              onAngle={requestAngle}
+              onReset={handleResetScene}
+              onSave={() => void handleSaveScene()}
+              saving={sceneSaving}
+              disabled={selected?.status !== "ready"}
+            />
+          )}
           {sceneNotice && <p className="px-1 text-xs text-muted-foreground">{sceneNotice}</p>}
 
-          <div className="rounded-xl border border-border p-4">
-            <h2 className="flex items-center gap-2 text-sm font-medium">
-              <Camera className="size-4" /> Render batch
+          <div className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-3">
+            <h2 className="flex items-center gap-2 text-[11px] font-semibold tracking-wider text-neutral-300 uppercase">
+              <Camera className="size-3.5" /> Render batch
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
               One Blender batch for all selected angles — same preset, lighting, and
@@ -695,8 +844,8 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
               </div>
             )}
           </div>
-          <div className="rounded-xl border border-border p-4">
-            <h2 className="text-sm font-medium">Model details</h2>
+          <div className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-3">
+            <h2 className="text-[11px] font-semibold tracking-wider text-neutral-300 uppercase">Model details</h2>
             {selected ? (
               <dl className="mt-3 space-y-2 text-sm">
                 {[
@@ -727,7 +876,7 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
 
       {/* Results gallery (Stage 5) */}
       {batch && batchResults && batchResults.outputs.length > 0 && (
-        <section aria-label="Render results" className="border-t border-border px-4 py-4">
+        <section aria-label="Render results" className="border-t border-neutral-800 bg-neutral-900 px-4 py-4">
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <h2 className="text-sm font-medium">Results</h2>
             <span className="text-xs text-muted-foreground">
@@ -756,7 +905,7 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
           </div>
           <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             {batchResults.outputs.map((output) => (
-              <li key={output.id} className="overflow-hidden rounded-xl border border-border">
+              <li key={output.id} className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={renderOutputUrl(output)}
@@ -815,7 +964,7 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
 
       {/* Project history (Stage 7) */}
       {history && (
-        <section aria-label="Project history" className="border-t border-border px-4 py-4">
+        <section aria-label="Project history" className="border-t border-neutral-800 bg-neutral-900 px-4 py-4">
           <h2 className="text-sm font-medium">Project history</h2>
           <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <div>
@@ -883,7 +1032,7 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
       )}
 
       {/* Bottom status bar */}
-      <footer className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+      <footer className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-neutral-800 bg-neutral-900 px-3 py-1.5 font-mono text-[11px] text-neutral-400">
         {selected ? (
           <>
             <span className="flex items-center gap-2">
@@ -907,7 +1056,7 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
           <span>No model selected</span>
         )}
         <span className="ml-auto hidden sm:inline">
-          Drag to orbit · scroll to zoom · right-drag to pan
+Drag orbit · scroll zoom · right-drag pan · F fit · R reset · 1/3/7/0 views
         </span>
       </footer>
     </div>

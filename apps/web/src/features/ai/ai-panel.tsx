@@ -170,7 +170,7 @@ export function AIPanel({ modelId, config, disabled, onApplyConfig }: AIPanelPro
   }, [libraryQuery.data]);
 
   return (
-    <section aria-label="AI scene assistant" className="rounded-xl border border-border p-4">
+    <section aria-label="AI scene assistant" className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-3">
       <h2 className="flex items-center gap-2 text-sm font-medium">
         <Sparkles className="size-4" /> AI scene assistant
       </h2>

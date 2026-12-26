@@ -24,8 +24,10 @@ interface SceneControlsProps {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-border p-4">
-      <h3 className="text-sm font-medium">{title}</h3>
+    <section className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-3">
+      <h3 className="border-b border-neutral-800 pb-2 text-[11px] font-semibold tracking-wider text-neutral-300 uppercase">
+        {title}
+      </h3>
       <div className="mt-3 space-y-3">{children}</div>
     </section>
   );

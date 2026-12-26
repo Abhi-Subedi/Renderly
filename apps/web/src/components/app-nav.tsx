@@ -16,14 +16,17 @@ export function AppNav() {
 
   return (
     <div className="flex h-full flex-col">
-      <Link href="/" className="flex items-center gap-2 px-4 pt-5 pb-6">
-        <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <Box className="size-4" />
+      <Link
+        href="/"
+        className="flex h-11 items-center gap-2 border-b border-neutral-800 px-3"
+      >
+        <span className="flex size-6 items-center justify-center rounded bg-neutral-700 text-white">
+          <Box className="size-3.5" />
         </span>
-        <span className="text-sm font-semibold tracking-tight">Renderly</span>
+        <span className="text-[13px] font-semibold tracking-tight">Renderly</span>
       </Link>
 
-      <nav aria-label="Primary" className="space-y-1 px-3">
+      <nav aria-label="Primary" className="space-y-0.5 px-2 py-2">
         {links.map(({ href, label, icon: Icon }) => {
           const active = pathname === href || pathname.startsWith(`${href}/`);
           return (
@@ -32,10 +35,10 @@ export function AppNav() {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                "flex h-8 items-center gap-2.5 rounded px-2.5 text-[13px] transition-colors",
                 active
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  ? "bg-neutral-700 font-medium text-white"
+                  : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100",
               )}
             >
               <Icon className="size-4" />
@@ -44,11 +47,11 @@ export function AppNav() {
           );
         })}
 
-        <p className="px-3 pt-6 pb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        <p className="px-2.5 pt-5 pb-1.5 text-[10px] font-semibold tracking-widest text-neutral-500 uppercase">
           Workspace
         </p>
-        <p className="px-3 py-2 text-sm text-muted-foreground">
-          Projects open here once you upload a model (Stage 2).
+        <p className="px-2.5 py-1 text-xs leading-relaxed text-neutral-500">
+          Projects open here once you upload a model.
         </p>
       </nav>
     </div>
