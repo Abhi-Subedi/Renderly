@@ -244,6 +244,42 @@ def render(job: dict) -> dict:
         principled.inputs["Roughness"].default_value = 0.95
         ground.data.materials.append(mat)
 
+    # AI backdrop (Stage 6): unlit image plane behind the model, facing
+    # the camera and sized to cover the frame at its depth. The model is
+    # still the real render; this only replaces the empty background.
+    bg_image_path = job.get("background_image_path")
+    if bg_image_path and Path(bg_image_path).exists():
+        behind = radius * 3
+        plane_center = center - direction * behind
+        if camera_cfg["type"] == "orthographic":
+            plane_height = cam_data.ortho_scale * 1.05
+        else:
+            cam_dist = (cam_obj.location - center).length
+            plane_height = 2 * (cam_dist + behind) * math.tan(math.radians(camera_cfg["fov_deg"]) / 2) * 1.05
+        plane_width = plane_height * aspect
+        bpy.ops.mesh.primitive_plane_add(size=2, location=plane_center)
+        backdrop = bpy.context.active_object
+        backdrop.name = "AIBackdrop"
+        backdrop.scale = (plane_width / 2, plane_height / 2, 1.0)
+        to_camera = cam_obj.location - plane_center
+        backdrop.rotation_mode = "QUATERNION"
+        backdrop.rotation_quaternion = to_camera.to_track_quat("Z", "Y")
+        try:
+            backdrop.visible_shadow = False
+        except Exception:
+            pass
+        mat = bpy.data.materials.new("AIBackdropMaterial")
+        mat.use_nodes = True
+        nodes = mat.node_tree.nodes
+        nodes.remove(nodes["Principled BSDF"])
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = bpy.data.images.load(str(bg_image_path))
+        emission = nodes.new("ShaderNodeEmission")
+        emission.inputs["Strength"].default_value = 1.0
+        mat.node_tree.links.new(tex.outputs["Color"], emission.inputs["Color"])
+        mat.node_tree.links.new(emission.outputs["Emission"], nodes["Material Output"].inputs["Surface"])
+        backdrop.data.materials.append(mat)
+
     _configure_world(scene, config["background"])
 
     engine_used = _set_engine(scene, quality)
