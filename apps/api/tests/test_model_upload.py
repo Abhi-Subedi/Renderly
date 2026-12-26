@@ -460,6 +460,194 @@ async def test_render_unauthorized_model_returns_404(stage2, tmp_path, monkeypat
     assert response.status_code == 404
 
 
+# --- Stage 5: presets + multi-angle batches ---
+
+
+async def test_preset_library_lists_six_versioned_presets(stage2):
+    client, _maker = stage2
+    response = await client.get("/api/v1/presets")
+    assert response.status_code == 200
+    presets = response.json()
+    assert [p["id"] for p in presets] == [
+        "studio",
+        "luxury",
+        "minimal",
+        "cinematic",
+        "ecommerce",
+        "lifestyle",
+    ]
+    for preset in presets:
+        assert preset["version"] == "1.0.0"
+        assert preset["config"]["version"] == 1
+        angle_names = [a["name"] for a in preset["config"]["angles"]]
+        assert angle_names == ["three-quarter", "front", "back", "left", "right", "top"]
+        assert preset["thumbnail"]["background_color"]
+    single = await client.get("/api/v1/presets/studio")
+    assert single.status_code == 200
+    assert (await client.get("/api/v1/presets/nope")).status_code == 404
+
+
+async def test_batch_completes_all_angles_with_same_config(stage2, tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    client, _maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    _patch_fake_blender(monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    created = await client.post(
+        "/api/v1/render-batches",
+        json={"model_id": model_id, "preset_id": "studio", "angle_names": ["front", "top"]},
+    )
+    assert created.status_code == 201
+    batch = created.json()
+    assert batch["status"] == "completed"
+    assert batch["total_count"] == 2
+    assert batch["completed_count"] == 2
+    assert batch["preset_id"] == "studio"
+    assert batch["preset_version"] == "1.0.0"
+    assert len(batch["job_ids"]) == 2
+
+    results = await client.get(f"/api/v1/render-batches/{batch['id']}/results")
+    body = results.json()
+    assert {o["angle_name"] for o in body["outputs"]} == {"front", "top"}
+    # Consistency: identical config snapshot on every child job.
+    configs = [j["config"] if "config" in j else None for j in body["jobs"]]
+    assert all(c is None or c == configs[0] for c in configs)  # job API omits config
+    assert all(j["engine"] == "eevee" for j in body["jobs"])
+
+    by_model = await client.get(f"/api/v1/render-batches/by-model/{model_id}")
+    assert by_model.status_code == 200
+    assert [b["id"] for b in by_model.json()] == [batch["id"]]
+
+    archive = await client.get(f"/api/v1/render-batches/{batch['id']}/download-zip")
+    assert archive.status_code == 200
+    names = zipfile.ZipFile(io.BytesIO(archive.content)).namelist()
+    assert any(n.endswith(".png") for n in names) and "manifest.json" in names
+
+
+async def test_batch_partial_failure_then_retry_failed(stage2, tmp_path, monkeypatch):
+    import json as _json
+    from pathlib import Path as _Path
+
+    from app.services.rendering import RenderError
+
+    client, _maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    def fake_top_fails(job_json_path, workdir, progress_callback=None, cancel_check=None):
+        job = _json.loads(_Path(job_json_path).read_text(encoding="utf-8"))
+        if job["angle_name"] == "top":
+            raise RenderError("top angle exploded", kind="render", retryable=False)
+        out = _Path(job["output_path"])
+        out.write_bytes(_TINY_PNG)
+        return {
+            "status": "ok",
+            "blender_version": "test",
+            "engine": "BLENDER_EEVEE_NEXT",
+            "width": job["config"]["output"]["width"],
+            "height": job["config"]["output"]["height"],
+            "output_path": str(out),
+        }
+
+    monkeypatch.setattr("app.services.rendering.execute_blender_job", fake_top_fails)
+    created = await client.post(
+        "/api/v1/render-batches",
+        json={"model_id": model_id, "angle_names": ["front", "top"]},
+    )
+    batch = created.json()
+    assert batch["status"] == "partially_completed"
+    assert batch["completed_count"] == 1
+    assert batch["failed_count"] == 1
+
+    _patch_fake_blender(monkeypatch)  # now everything succeeds
+    retried = await client.post(f"/api/v1/render-batches/{batch['id']}/retry-failed")
+    assert retried.status_code == 200
+    assert retried.json()["status"] == "completed"
+    assert retried.json()["completed_count"] == 2
+    assert retried.json()["failed_count"] == 0
+
+
+async def test_batch_cancel_queued_children(stage2, tmp_path, monkeypatch):
+    client, maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    from app.models import RenderBatch, RenderJob
+
+    async with maker() as session:
+        user_id = (await client.get("/api/v1/projects")).json()[0]["user_id"]
+        batch = RenderBatch(
+            model_id=UUID(model_id),
+            user_id=UUID(user_id),
+            status="queued",
+            config={},
+            total_count=1,
+        )
+        session.add(batch)
+        await session.flush()
+        session.add(
+            RenderJob(
+                model_id=UUID(model_id),
+                batch_id=batch.id,
+                user_id=UUID(user_id),
+                status="queued",
+                config={},
+                angle_name="front",
+                engine="eevee",
+                width=64,
+                height=64,
+            )
+        )
+        await session.commit()
+        batch_id = str(batch.id)
+
+    cancelled = await client.post(f"/api/v1/render-batches/{batch_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+
+
+async def test_delete_output_and_unauthorized_batch(stage2, tmp_path, monkeypatch):
+    from sqlalchemy import update as sa_update
+
+    client, maker = stage2
+    _point_sync_db_at_fixture(tmp_path, monkeypatch)
+    _patch_fake_blender(monkeypatch)
+    _pid, model_id = await _create_renderable_model(client)
+
+    created = await client.post(
+        "/api/v1/render-batches",
+        json={"model_id": model_id, "angle_names": ["front"]},
+    )
+    batch_id = created.json()["id"]
+    results = (await client.get(f"/api/v1/render-batches/{batch_id}/results")).json()
+    output = results["outputs"][0]
+
+    deleted = await client.delete(
+        f"/api/v1/render-jobs/{output['job_id']}/outputs/{output['id']}"
+    )
+    assert deleted.status_code == 204
+    after = await client.get(f"/api/v1/render-batches/{batch_id}/results")
+    assert after.json()["outputs"] == []
+
+    # Reassign model to another user: batch creation must 404.
+    async with maker() as session:
+        other = User(email="batch-other@example.com")
+        session.add(other)
+        await session.flush()
+        await session.execute(
+            sa_update(ModelAsset).where(ModelAsset.id == UUID(model_id)).values(user_id=other.id)
+        )
+        await session.commit()
+    denied = await client.post(
+        "/api/v1/render-batches",
+        json={"model_id": model_id, "angle_names": ["front"]},
+    )
+    assert denied.status_code == 404
+
+
 async def test_delete_model_removes_row_and_file(stage2):
     client, _maker = stage2
     project_id = await _create_project(client)

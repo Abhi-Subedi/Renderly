@@ -13,7 +13,14 @@ describe("defaultSceneConfig", () => {
     expect(config.version).toBe(1);
     expect(config.quality.engine).toBe("eevee");
     expect(config.camera.type).toBe("perspective");
-    expect(config.angles.map((a) => a.name)).toEqual(["three-quarter", "front", "side", "top"]);
+    expect(config.angles.map((a) => a.name)).toEqual([
+      "three-quarter",
+      "front",
+      "back",
+      "left",
+      "right",
+      "top",
+    ]);
   });
 
   it("returns independent copies", () => {

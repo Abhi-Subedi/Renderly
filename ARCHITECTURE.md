@@ -85,6 +85,22 @@ do not. Jobs are claimed atomically so duplicate deliveries no-op.
 Output is capped backend-side (`RENDER_MAX_PIXELS`, default 4096²;
 Eevee ≤512 / Cycles ≤1024 samples).
 
+Stage 5 presets & batches: six versioned presets (Studio, Luxury,
+Minimal, Cinematic, Ecommerce, Lifestyle) live in
+`app/services/presets.py` as complete validated SceneConfigs, served at
+`GET /presets` (thumbnails are gradient/icon metadata rendered by the
+UI). `POST /render-batches` creates one parent `RenderBatch` plus one
+child job per selected standard angle (front/back/left/right/top/
+three-quarter), all sharing the identical config snapshot (preset
+version recorded on the batch). Children track independently:
+`GET /render-batches/{id}` + `/results` (jobs + outputs),
+`POST /{id}/cancel`, `POST /{id}/retry-failed` (resets + re-enqueues
+failed children), `GET /{id}/download-zip` (PNGs + manifest.json), and
+`DELETE /render-jobs/{job}/outputs/{oid}`. Batch status is recomputed
+from children (`completed` | `partially_completed` | `failed` |
+`cancelled` | `running` | `queued`). Regeneration = a new single-angle
+batch with the original batch config.
+
 Health endpoints (no URLs/secrets in payloads):
 
 - `GET /api/v1/health` — aggregate `{status, app, checks{database, redis}}`; 200 / 503.

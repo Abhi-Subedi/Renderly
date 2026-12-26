@@ -19,6 +19,7 @@ class RenderJobResponse(BaseModel):
 
     id: UUID
     model_id: UUID
+    batch_id: UUID | None = None
     user_id: UUID
     status: str
     angle_name: str
@@ -55,4 +56,53 @@ class RenderOutputResponse(BaseModel):
 class RenderResultsResponse(BaseModel):
     job_id: UUID
     status: str
+    outputs: list[RenderOutputResponse]
+
+
+class PresetThumbnail(BaseModel):
+    icon: str
+    background_color: str
+    gradient_from: str
+    gradient_to: str
+
+
+class PresetResponse(BaseModel):
+    id: str
+    name: str
+    description: str
+    category: str
+    version: str
+    thumbnail: PresetThumbnail
+    config: SceneConfig
+
+
+class RenderBatchCreate(BaseModel):
+    model_id: UUID
+    config: SceneConfig | None = None
+    preset_id: str | None = Field(default=None, max_length=64)
+    angle_names: list[str] = Field(min_length=1, max_length=12)
+
+
+class RenderBatchResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model_id: UUID
+    user_id: UUID
+    status: str
+    preset_id: str | None = None
+    preset_version: str | None = None
+    total_count: int
+    completed_count: int
+    failed_count: int
+    config: dict = Field(default_factory=dict)
+    job_ids: list[UUID] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+    finished_at: datetime | None = None
+
+
+class RenderBatchResultsResponse(BaseModel):
+    batch: RenderBatchResponse
+    jobs: list[RenderJobResponse]
     outputs: list[RenderOutputResponse]

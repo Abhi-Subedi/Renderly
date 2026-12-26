@@ -187,6 +187,99 @@ export function renderOutputUrl(output: RenderOutput): string {
   return `${API_BASE_URL}${output.download_url}`;
 }
 
+export interface Preset {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  version: string;
+  thumbnail: {
+    icon: string;
+    background_color: string;
+    gradient_from: string;
+    gradient_to: string;
+  };
+  config: SceneConfig;
+}
+
+export interface RenderBatch {
+  id: string;
+  model_id: string;
+  user_id: string;
+  status: string;
+  preset_id: string | null;
+  preset_version: string | null;
+  total_count: number;
+  completed_count: number;
+  failed_count: number;
+  config: SceneConfig;
+  job_ids: string[];
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+}
+
+export interface RenderBatchResults {
+  batch: RenderBatch;
+  jobs: RenderJob[];
+  outputs: RenderOutput[];
+}
+
+export function isActiveBatchStatus(status: string): boolean {
+  return status === "queued" || status === "running";
+}
+
+export function listPresets(): Promise<Preset[]> {
+  return apiFetch<Preset[]>("/api/v1/presets");
+}
+
+export function createRenderBatch(payload: {
+  model_id: string;
+  config: SceneConfig;
+  preset_id?: string | null;
+  angle_names: string[];
+}): Promise<RenderBatch> {
+  return apiFetch<RenderBatch>("/api/v1/render-batches", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listModelBatches(modelId: string): Promise<RenderBatch[]> {
+  return apiFetch<RenderBatch[]>(`/api/v1/render-batches/by-model/${modelId}`);
+}
+
+export function getRenderBatch(batchId: string): Promise<RenderBatch> {
+  return apiFetch<RenderBatch>(`/api/v1/render-batches/${batchId}`);
+}
+
+export function getRenderBatchResults(batchId: string): Promise<RenderBatchResults> {
+  return apiFetch<RenderBatchResults>(`/api/v1/render-batches/${batchId}/results`);
+}
+
+export function cancelRenderBatch(batchId: string): Promise<RenderBatch> {
+  return apiFetch<RenderBatch>(`/api/v1/render-batches/${batchId}/cancel`, {
+    method: "POST",
+  });
+}
+
+export function retryFailedBatch(batchId: string): Promise<RenderBatch> {
+  return apiFetch<RenderBatch>(`/api/v1/render-batches/${batchId}/retry-failed`, {
+    method: "POST",
+  });
+}
+
+export function deleteRenderOutput(jobId: string, outputId: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/render-jobs/${jobId}/outputs/${outputId}`, {
+    method: "DELETE",
+  });
+}
+
+export function batchZipUrl(batchId: string): string {
+  return `${API_BASE_URL}/api/v1/render-batches/${batchId}/download-zip`;
+}
+
 export function modelContentUrl(modelId: string): string {
   return `${API_BASE_URL}/api/v1/models/${modelId}/content`;
 }

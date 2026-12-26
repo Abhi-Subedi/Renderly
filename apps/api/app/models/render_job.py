@@ -41,6 +41,9 @@ class RenderJob(UuidPkMixin, TimestampMixin, Base):
     model_id: Mapped[UUID] = mapped_column(
         ForeignKey("model_assets.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    batch_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("render_batches.id", ondelete="CASCADE"), index=True, nullable=True
+    )
     user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
@@ -89,4 +92,32 @@ class RenderOutput(UuidPkMixin, TimestampMixin, Base):
     job = relationship("RenderJob", back_populates="outputs")
 
 
-__all__ = ["RenderJob", "RenderOutput", "JOB_STATUSES"]
+class RenderBatch(UuidPkMixin, TimestampMixin, Base):
+    """Parent of per-angle render jobs sharing one config snapshot (Stage 5).
+
+    Every child job uses the identical `config` (same preset version,
+    lighting, background, output) — only the camera angle differs.
+    """
+
+    __tablename__ = "render_batches"
+
+    model_id: Mapped[UUID] = mapped_column(
+        ForeignKey("model_assets.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued", index=True)
+    preset_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    preset_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    config: Mapped[dict] = mapped_column(JsonType, nullable=False)
+    total_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    jobs = relationship("RenderJob", cascade="all, delete-orphan", order_by="RenderJob.created_at")
+
+
+__all__ = ["RenderBatch", "RenderJob", "RenderOutput", "JOB_STATUSES"]

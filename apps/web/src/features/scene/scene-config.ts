@@ -68,6 +68,15 @@ export interface SceneConfig {
   angles: CameraAngle[];
 }
 
+export const STANDARD_ANGLE_NAMES = [
+  "three-quarter",
+  "front",
+  "back",
+  "left",
+  "right",
+  "top",
+] as const;
+
 export function defaultSceneConfig(): SceneConfig {
   return {
     version: 1,
@@ -92,7 +101,9 @@ export function defaultSceneConfig(): SceneConfig {
     angles: [
       { name: "three-quarter", azimuth_deg: 35, elevation_deg: 20 },
       { name: "front", azimuth_deg: 0, elevation_deg: 10 },
-      { name: "side", azimuth_deg: 90, elevation_deg: 10 },
+      { name: "back", azimuth_deg: 180, elevation_deg: 10 },
+      { name: "left", azimuth_deg: -90, elevation_deg: 10 },
+      { name: "right", azimuth_deg: 90, elevation_deg: 10 },
       { name: "top", azimuth_deg: 0, elevation_deg: 80 },
     ],
   };

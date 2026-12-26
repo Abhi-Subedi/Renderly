@@ -95,7 +95,9 @@ class RenderQualityConfig(BaseModel):
 DEFAULT_ANGLES = [
     {"name": "three-quarter", "azimuth_deg": 35.0, "elevation_deg": 20.0},
     {"name": "front", "azimuth_deg": 0.0, "elevation_deg": 10.0},
-    {"name": "side", "azimuth_deg": 90.0, "elevation_deg": 10.0},
+    {"name": "back", "azimuth_deg": 180.0, "elevation_deg": 10.0},
+    {"name": "left", "azimuth_deg": -90.0, "elevation_deg": 10.0},
+    {"name": "right", "azimuth_deg": 90.0, "elevation_deg": 10.0},
     {"name": "top", "azimuth_deg": 0.0, "elevation_deg": 80.0},
 ]
 

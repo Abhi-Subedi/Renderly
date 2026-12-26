@@ -3,12 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Archive,
   Box,
   Camera,
   Download,
   Layers,
   Loader2,
   Maximize2,
+  RefreshCw,
   RotateCcw,
   Trash2,
   Upload,
@@ -19,23 +21,34 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
-  cancelRenderJob,
-  createRenderJob,
+  batchZipUrl,
+  cancelRenderBatch,
+  createRenderBatch,
   deleteModel,
+  deleteRenderOutput,
   getProject,
-  getRenderJob,
-  getRenderResults,
-  isActiveJobStatus,
+  getRenderBatch,
+  getRenderBatchResults,
+  isActiveBatchStatus,
+  listModelBatches,
+  listPresets,
   listProjectModels,
   modelContentUrl,
   renderOutputUrl,
+  retryFailedBatch,
   saveScenePreparation,
   type ModelAsset,
+  type Preset,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { formatBytes, uploadModelFile, validateModelFile } from "@/lib/upload";
 import { SceneControls } from "@/features/scene/scene-controls";
-import { defaultSceneConfig, type SceneConfig } from "@/features/scene/scene-config";
+import { PresetGallery } from "@/features/presets/preset-gallery";
+import {
+  STANDARD_ANGLE_NAMES,
+  defaultSceneConfig,
+  type SceneConfig,
+} from "@/features/scene/scene-config";
 import { formatDimensions } from "@/features/viewer/viewer-math";
 import { useViewerStore } from "@/features/viewer/viewer-store";
 
@@ -50,6 +63,15 @@ const ModelViewer = dynamic(
     ),
   },
 );
+
+const ANGLE_LABELS: Record<string, string> = {
+  "three-quarter": "Three-quarter",
+  front: "Front",
+  back: "Back",
+  left: "Left",
+  right: "Right",
+  top: "Top",
+};
 
 function StatusBadge({ status }: { status: ModelAsset["status"] }) {
   const styles = {
@@ -76,8 +98,18 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
   const [sceneConfig, setSceneConfig] = useState<SceneConfig>(() => defaultSceneConfig());
   const [sceneSaving, setSceneSaving] = useState(false);
   const [sceneNotice, setSceneNotice] = useState<string | null>(null);
-  const [renderJobId, setRenderJobId] = useState<string | null>(null);
+  const [batchId, setBatchId] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [selectedAngles, setSelectedAngles] = useState<string[]>([...STANDARD_ANGLE_NAMES]);
+  const [appliedPreset, setAppliedPreset] = useState<{
+    id: string;
+    name: string;
+    version: string;
+    customized: boolean;
+  } | null>(null);
+  const appliedSnapshotRef = useRef<string>("");
+
+  const presetsQuery = useQuery({ queryKey: ["presets"], queryFn: listPresets });
   const requestFit = useViewerStore((s) => s.requestFit);
   const requestAngle = useViewerStore((s) => s.requestAngle);
   const requestReset = useViewerStore((s) => s.requestReset);
@@ -105,50 +137,118 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
       setSceneConfig(defaultSceneConfig());
     }
     setSceneNotice(null);
-    setRenderJobId(null);
+    setBatchId(null);
     setRenderError(null);
+    setAppliedPreset(null);
+    appliedSnapshotRef.current = "";
+    setSelectedAngles([...STANDARD_ANGLE_NAMES]);
     // Only on model switch, not on every poll refetch of the same model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id]);
 
-  const renderJobQuery = useQuery({
-    queryKey: ["render-job", renderJobId],
-    queryFn: () => getRenderJob(renderJobId as string),
-    enabled: renderJobId !== null,
+  const batchQuery = useQuery({
+    queryKey: ["render-batch", batchId],
+    queryFn: () => getRenderBatch(batchId as string),
+    enabled: batchId !== null,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      return status && isActiveJobStatus(status) ? 1500 : false;
+      return status && isActiveBatchStatus(status) ? 1500 : false;
     },
   });
-  const renderJob = renderJobQuery.data;
-  const renderResultsQuery = useQuery({
-    queryKey: ["render-results", renderJobId],
-    queryFn: () => getRenderResults(renderJobId as string),
-    enabled: renderJobId !== null,
+  const batch = batchQuery.data;
+  const latestBatchQuery = useQuery({
+    queryKey: ["latest-batch", selected?.id],
+    queryFn: () => listModelBatches(selected?.id as string),
+    enabled: selected?.status === "ready",
+  });
+  useEffect(() => {
+    const latest = latestBatchQuery.data?.[0];
+    if (latest && batchId === null) setBatchId(latest.id);
+  }, [latestBatchQuery.data, batchId]);
+  const batchActive = batch !== undefined && batch !== null && isActiveBatchStatus(batch.status);
+  const batchResultsQuery = useQuery({
+    queryKey: ["render-batch-results", batchId],
+    queryFn: () => getRenderBatchResults(batchId as string),
+    enabled: batchId !== null,
     refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status && isActiveJobStatus(status) ? 1500 : false;
+      const status = query.state.data?.batch.status;
+      return status && isActiveBatchStatus(status) ? 1500 : false;
     },
   });
-  const renderOutput = renderResultsQuery.data?.outputs[0];
+  const batchResults = batchResultsQuery.data;
 
-  async function handleRender() {
-    if (!selected || selected.status !== "ready") return;
+  function handleConfigChange(next: SceneConfig) {
+    setSceneConfig(next);
+    if (appliedPreset && JSON.stringify(next) !== appliedSnapshotRef.current) {
+      setAppliedPreset((p) => (p ? { ...p, customized: true } : p));
+    }
+  }
+
+  function handleApplyPreset(preset: Preset) {
+    const config = JSON.parse(JSON.stringify(preset.config)) as SceneConfig;
+    setSceneConfig(config);
+    appliedSnapshotRef.current = JSON.stringify(config);
+    setAppliedPreset({ id: preset.id, name: preset.name, version: preset.version, customized: false });
+    setSceneNotice(`${preset.name} preset applied — customize freely, then render.`);
+  }
+
+  function handleResetScene() {
+    setSceneConfig(defaultSceneConfig());
+    setAppliedPreset(null);
+    appliedSnapshotRef.current = "";
+    setSelectedAngles([...STANDARD_ANGLE_NAMES]);
+    requestReset();
+  }
+
+  async function handleRenderBatch() {
+    if (!selected || selected.status !== "ready" || selectedAngles.length === 0) return;
     setRenderError(null);
     try {
-      const job = await createRenderJob(selected.id, sceneConfig);
-      setRenderJobId(job.id);
+      const created = await createRenderBatch({
+        model_id: selected.id,
+        config: sceneConfig,
+        preset_id: appliedPreset?.id ?? null,
+        angle_names: selectedAngles,
+      });
+      setBatchId(created.id);
     } catch (error) {
       setRenderError(error instanceof Error ? error.message : "Could not start the render.");
     }
   }
 
+  async function handleRegenerate(angleName: string) {
+    if (!selected || !batchResults) return;
+    setRenderError(null);
+    try {
+      const created = await createRenderBatch({
+        model_id: selected.id,
+        config: batchResults.batch.config,
+        preset_id: batchResults.batch.preset_id,
+        angle_names: [angleName],
+      });
+      setBatchId(created.id);
+    } catch (error) {
+      setRenderError(error instanceof Error ? error.message : "Could not regenerate this view.");
+    }
+  }
+
+  const invalidateBatch = () => {
+    void queryClient.invalidateQueries({ queryKey: ["render-batch", batchId] });
+    void queryClient.invalidateQueries({ queryKey: ["render-batch-results", batchId] });
+  };
+
   const cancelMutation = useMutation({
-    mutationFn: (jobId: string) => cancelRenderJob(jobId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["render-job", renderJobId] });
-      void queryClient.invalidateQueries({ queryKey: ["render-results", renderJobId] });
-    },
+    mutationFn: (id: string) => cancelRenderBatch(id),
+    onSuccess: invalidateBatch,
+  });
+  const retryMutation = useMutation({
+    mutationFn: (id: string) => retryFailedBatch(id),
+    onSuccess: invalidateBatch,
+  });
+  const deleteOutputMutation = useMutation({
+    mutationFn: ({ jobId, outputId }: { jobId: string; outputId: string }) =>
+      deleteRenderOutput(jobId, outputId),
+    onSuccess: invalidateBatch,
   });
 
   async function handleSaveScene() {
@@ -415,14 +515,21 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
 
         {/* Right: scene controls (Stage 3) + processed details */}
         <section aria-label="Scene controls and model details" className="flex flex-col gap-4">
+          <PresetGallery
+            presets={presetsQuery.data ?? []}
+            loading={presetsQuery.isLoading}
+            error={presetsQuery.isError}
+            appliedPresetId={appliedPreset?.id ?? null}
+            customized={appliedPreset?.customized ?? false}
+            disabled={selected?.status !== "ready"}
+            onApply={handleApplyPreset}
+            onReset={handleResetScene}
+          />
           <SceneControls
             config={sceneConfig}
-            onConfigChange={setSceneConfig}
+            onConfigChange={handleConfigChange}
             onAngle={requestAngle}
-            onReset={() => {
-              setSceneConfig(defaultSceneConfig());
-              requestReset();
-            }}
+            onReset={handleResetScene}
             onSave={() => void handleSaveScene()}
             saving={sceneSaving}
             disabled={selected?.status !== "ready"}
@@ -431,77 +538,110 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
 
           <div className="rounded-xl border border-border p-4">
             <h2 className="flex items-center gap-2 text-sm font-medium">
-              <Camera className="size-4" /> Final render
+              <Camera className="size-4" /> Render batch
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Renders in Blender (headless) using the scene above.{" "}
-              {sceneConfig.output.width}×{sceneConfig.output.height} ·{" "}
-              {sceneConfig.quality.engine} · {sceneConfig.quality.samples} samples
+              One Blender batch for all selected angles — same preset, lighting, and
+              background; only the camera moves. {sceneConfig.output.width}×
+              {sceneConfig.output.height} · {sceneConfig.quality.engine} ·{" "}
+              {sceneConfig.quality.samples} samples
+              {appliedPreset
+                ? ` · Preset: ${appliedPreset.name} v${appliedPreset.version}${appliedPreset.customized ? " (customized)" : ""}`
+                : " · No preset (custom scene)"}
             </p>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-3 grid grid-cols-2 gap-1.5">
+              {STANDARD_ANGLE_NAMES.map((name) => (
+                <label key={name} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    checked={selectedAngles.includes(name)}
+                    disabled={selected?.status !== "ready" || batchActive}
+                    onChange={(e) =>
+                      setSelectedAngles((prev) =>
+                        e.target.checked
+                          ? [...prev, name]
+                          : prev.filter((a) => a !== name),
+                      )
+                    }
+                  />
+                  {ANGLE_LABELS[name] ?? name}
+                </label>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 size="sm"
                 disabled={
-                  selected?.status !== "ready" ||
-                  (renderJob !== undefined && renderJob !== null && isActiveJobStatus(renderJob.status))
+                  selected?.status !== "ready" || batchActive || selectedAngles.length === 0
                 }
-                onClick={() => void handleRender()}
+                onClick={() => void handleRenderBatch()}
               >
-                <Camera /> Render PNG
+                <Camera /> Render {selectedAngles.length} angle
+                {selectedAngles.length === 1 ? "" : "s"}
               </Button>
-              {renderJob && isActiveJobStatus(renderJob.status) && (
+              {batch && batchActive && (
                 <Button
                   size="sm"
                   variant="outline"
                   disabled={cancelMutation.isPending}
-                  onClick={() => cancelMutation.mutate(renderJob.id)}
+                  onClick={() => cancelMutation.mutate(batch.id)}
                 >
-                  Cancel
+                  Cancel batch
+                </Button>
+              )}
+              {batch && !batchActive && batch.failed_count > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={retryMutation.isPending}
+                  onClick={() => retryMutation.mutate(batch.id)}
+                >
+                  Retry failed ({batch.failed_count})
                 </Button>
               )}
             </div>
 
             {renderError && <p className="mt-2 text-xs text-red-400">{renderError}</p>}
-            {renderJob && (
+            {batch && (
               <div className="mt-3 space-y-2">
                 <p className="text-xs text-muted-foreground">
-                  Status: <span className="font-medium text-foreground">{renderJob.status}</span>
-                  {renderJob.progress_detail ? ` — ${renderJob.progress_detail}` : ""}
-                  {renderJob.attempt_count > 1 ? ` (attempt ${renderJob.attempt_count})` : ""}
-                  {renderJob.blender_version ? ` · Blender ${renderJob.blender_version}` : ""}
+                  Status: <span className="font-medium text-foreground">{batch.status}</span> ·{" "}
+                  {batch.completed_count}/{batch.total_count} completed
+                  {batch.failed_count > 0 ? ` · ${batch.failed_count} failed` : ""}
                 </p>
-                {renderJob.progress !== null && isActiveJobStatus(renderJob.status) && (
+                {batch.total_count > 0 && (
                   <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                     <div
                       className="h-full bg-primary transition-all"
-                      style={{ width: `${Math.round(renderJob.progress * 100)}%` }}
+                      style={{
+                        width: `${Math.round(
+                          ((batch.completed_count + batch.failed_count) / batch.total_count) * 100,
+                        )}%`,
+                      }}
                     />
                   </div>
                 )}
-                {renderJob.status === "failed" && renderJob.error_message && (
-                  <p className="text-xs text-red-400">{renderJob.error_message}</p>
+                {batchResults && batchResults.jobs.length > 0 && (
+                  <ul className="space-y-1 text-xs text-muted-foreground">
+                    {batchResults.jobs.map((job) => (
+                      <li key={job.id} className="flex items-center justify-between gap-2">
+                        <span>{ANGLE_LABELS[job.angle_name] ?? job.angle_name}</span>
+                        <span>
+                          {job.status}
+                          {job.blender_version ? ` · Blender ${job.blender_version}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-                {renderOutput && (
-                  <div className="space-y-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={renderOutputUrl(renderOutput)}
-                      alt={`Rendered ${renderOutput.angle_name} view`}
-                      className="w-full rounded-lg border border-border"
-                    />
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs text-muted-foreground">
-                        {renderOutput.filename} · {renderOutput.width}×{renderOutput.height} ·{" "}
-                        {formatBytes(renderOutput.size_bytes)}
-                      </span>
-                      <Button size="sm" variant="outline" asChild>
-                        <a href={renderOutputUrl(renderOutput)} download={renderOutput.filename}>
-                          <Download /> PNG
-                        </a>
-                      </Button>
-                    </div>
-                  </div>
-                )}
+                {batchResults?.jobs
+                  .filter((j) => j.status === "failed" && j.error_message)
+                  .map((j) => (
+                    <p key={j.id} className="text-xs text-red-400">
+                      {ANGLE_LABELS[j.angle_name] ?? j.angle_name}: {j.error_message}
+                    </p>
+                  ))}
               </div>
             )}
           </div>
@@ -534,6 +674,94 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
           </div>
         </section>
       </div>
+
+      {/* Results gallery (Stage 5) */}
+      {batch && batchResults && batchResults.outputs.length > 0 && (
+        <section aria-label="Render results" className="border-t border-border px-4 py-4">
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <h2 className="text-sm font-medium">Results</h2>
+            <span className="text-xs text-muted-foreground">
+              {batch.status} · {batch.completed_count}/{batch.total_count} renders
+              {batch.preset_id
+                ? ` · ${batch.preset_id} v${batch.preset_version ?? ""}`
+                : " · custom scene"}
+            </span>
+            <span className="ml-auto flex gap-2">
+              <Button size="sm" variant="outline" asChild>
+                <a href={batchZipUrl(batch.id)} download>
+                  <Archive /> Download ZIP
+                </a>
+              </Button>
+              {batch.failed_count > 0 && !batchActive && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={retryMutation.isPending}
+                  onClick={() => retryMutation.mutate(batch.id)}
+                >
+                  <RefreshCw /> Retry failed
+                </Button>
+              )}
+            </span>
+          </div>
+          <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {batchResults.outputs.map((output) => (
+              <li key={output.id} className="overflow-hidden rounded-xl border border-border">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={renderOutputUrl(output)}
+                  alt={`Rendered ${output.angle_name} view`}
+                  className="aspect-square w-full object-cover"
+                />
+                <div className="space-y-1 p-2">
+                  <p className="flex items-center justify-between text-xs font-medium">
+                    <span>{ANGLE_LABELS[output.angle_name] ?? output.angle_name}</span>
+                    <span className="text-muted-foreground">
+                      {output.width}×{output.height}
+                    </span>
+                  </p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {formatBytes(output.size_bytes)}
+                  </p>
+                  <div className="flex items-center gap-1 pt-1">
+                    <Button size="sm" variant="outline" className="flex-1" asChild>
+                      <a href={renderOutputUrl(output)} download={output.filename}>
+                        <Download /> PNG
+                      </a>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Regenerate ${output.angle_name} view`}
+                      title="Regenerate this angle"
+                      onClick={() => void handleRegenerate(output.angle_name)}
+                    >
+                      <RefreshCw />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete ${output.filename}`}
+                      title="Delete this render"
+                      disabled={deleteOutputMutation.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Delete ${output.filename}?`)) {
+                          deleteOutputMutation.mutate({
+                            jobId: output.job_id,
+                            outputId: output.id,
+                          });
+                        }
+                      }}
+                    >
+                      <Trash2 className="text-red-300" />
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Bottom status bar */}
       <footer className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">

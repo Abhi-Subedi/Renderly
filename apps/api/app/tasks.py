@@ -313,13 +313,46 @@ def _render_attempt(job_id: UUID, maker, engine) -> str:
                 shutil.rmtree(workdir, ignore_errors=True)
 
 
+def _sync_batch_status(maker, job_id: UUID) -> None:
+    """Recompute parent batch status/counts after a child finishes (sync)."""
+    from datetime import UTC, datetime
+
+    from app.models.render_job import RenderBatch, RenderJob
+    from app.services.batch_status import FINAL_BATCH_STATUSES, compute_batch_status
+
+    with maker() as session:
+        job = session.get(RenderJob, job_id)
+        if job is None or job.batch_id is None:
+            return
+        batch = session.get(RenderBatch, job.batch_id)
+        if batch is None:
+            return
+        children = (
+            session.query(RenderJob).filter(RenderJob.batch_id == batch.id).all()
+        )
+        batch.total_count = len(children)
+        batch.completed_count = sum(1 for c in children if c.status == "completed")
+        batch.failed_count = sum(1 for c in children if c.status == "failed")
+        batch.status = compute_batch_status([c.status for c in children])
+        if batch.status in FINAL_BATCH_STATUSES:
+            batch.finished_at = batch.finished_at or datetime.now(UTC)
+        else:
+            batch.finished_at = None
+        session.commit()
+
+
 @celery_app.task(name="app.tasks.render_model")
 def render_model(job_id: str) -> str:
     from app.db.sync_session import make_sync_sessionmaker
 
     engine, maker = make_sync_sessionmaker()
     try:
-        return _render_attempt(UUID(job_id), maker, engine)
+        result = _render_attempt(UUID(job_id), maker, engine)
+        try:
+            _sync_batch_status(maker, UUID(job_id))
+        except Exception:  # noqa: BLE001 — batch sync must not fail the child result
+            logger.exception("Failed to sync batch status for job %s", job_id)
+        return result
     except Exception:  # noqa: BLE001 — last-resort: never leave job hanging
         logger.exception("render_model crashed unexpectedly for %s", job_id)
         try:

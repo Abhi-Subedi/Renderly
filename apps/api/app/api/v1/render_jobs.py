@@ -228,6 +228,27 @@ async def download_render_output(
     )
 
 
+@router.delete(
+    "/{job_id}/outputs/{output_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_render_output(
+    job_id: UUID,
+    output_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+) -> Response:
+    job = await get_owned_job(db, job_id)
+    output = await db.get(RenderOutput, output_id)
+    if output is None or output.job_id != job.id or output.user_id != job.user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Output not found")
+    try:
+        get_storage().delete(output.storage_key)
+    except Exception:  # noqa: BLE001 — row deletion must not be blocked
+        logger.exception("Failed to delete stored output %s", output.id)
+    await db.delete(output)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/{job_id}/cancel", response_model=RenderJobResponse)
 async def cancel_render_job(
     job_id: UUID, db: AsyncSession = Depends(get_db_session)

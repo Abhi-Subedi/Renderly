@@ -81,7 +81,7 @@ def test_margin_increases_distance():
 def test_angle_positions_and_top_view():
     prepared = prepare_scene(MID, [0, 0, 0], [1, 1, 1], _config())
     by_name = {a.name: a for a in prepared.angles}
-    assert set(by_name) == {"three-quarter", "front", "side", "top"}
+    assert set(by_name) == {"three-quarter", "front", "back", "left", "right", "top"}
     # top view: camera mostly above the target
     assert by_name["top"].position[1] > by_name["top"].target[1] + 1.0
     # front view: camera in +Z from target
