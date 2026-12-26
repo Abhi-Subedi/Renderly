@@ -1,5 +1,11 @@
 # ADR-0004: S3-compatible object storage (local S3-compatible, S3/R2 in production)
 
+> **Amendment 2 (v0):** MinIO binaries also return 410 Gone, so the local
+> Compose S3 service is SeaweedFS (`storage` service, S3 API on :8333,
+> bucket auto-created by `storage-init`). The abstraction and production
+> S3/R2 targeting are unchanged; local default remains the filesystem
+> backend (`STORAGE_BACKEND=local`), opt in with `STORAGE_BACKEND=s3`.
+>
 > **Amendment (Stage 1, during Docker verification):** MinIO's public
 > container images were withdrawn upstream — `minio/minio` no longer
 > exists on Docker Hub ("repository does not exist"), old tags fail too,
