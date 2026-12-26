@@ -23,10 +23,13 @@ import { Button } from "@/components/ui/button";
 import {
   batchZipUrl,
   cancelRenderBatch,
+  createCustomPreset,
   createRenderBatch,
+  deleteCustomPreset,
   deleteModel,
   deleteRenderOutput,
   getProject,
+  getCameraRecommendations,
   getProjectHistory,
   getRenderBatch,
   getRenderBatchResults,
@@ -112,6 +115,17 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
   const appliedSnapshotRef = useRef<string>("");
 
   const presetsQuery = useQuery({ queryKey: ["presets"], queryFn: listPresets });
+  const saveCustomMutation = useMutation({
+    mutationFn: (presetName: string) => createCustomPreset(presetName, sceneConfig),
+    onSuccess: () => {
+      setSceneNotice("Preset saved to your library.");
+      void queryClient.invalidateQueries({ queryKey: ["presets"] });
+    },
+  });
+  const deleteCustomMutation = useMutation({
+    mutationFn: (presetId: string) => deleteCustomPreset(presetId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["presets"] }),
+  });
   const requestFit = useViewerStore((s) => s.requestFit);
   const requestAngle = useViewerStore((s) => s.requestAngle);
   const requestReset = useViewerStore((s) => s.requestReset);
@@ -134,7 +148,21 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
   // Restore the selected model's saved scene config (or defaults) on switch.
   useEffect(() => {
     if (selected?.scene_config && selected.scene_config.version === 1) {
-      setSceneConfig({ ...defaultSceneConfig(), ...selected.scene_config });
+      const d = defaultSceneConfig();
+      const s = selected.scene_config;
+      setSceneConfig({
+        ...d,
+        ...s,
+        camera: { ...d.camera, ...(s.camera ?? {}) },
+        lighting: { ...d.lighting, ...(s.lighting ?? {}) },
+        background: { ...d.background, ...(s.background ?? {}) },
+        ground: { ...d.ground, ...(s.ground ?? {}) },
+        environment: { ...d.environment, ...(s.environment ?? {}) },
+        orientation: { ...d.orientation, ...(s.orientation ?? {}) },
+        output: { ...d.output, ...(s.output ?? {}) },
+        quality: { ...d.quality, ...(s.quality ?? {}) },
+        angles: s.angles?.length ? s.angles : d.angles,
+      });
     } else {
       setSceneConfig(defaultSceneConfig());
     }
@@ -178,6 +206,11 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
     },
   });
   const batchResults = batchResultsQuery.data;
+  const cameraRecsQuery = useQuery({
+    queryKey: ["camera-recs", selected?.id],
+    queryFn: () => getCameraRecommendations(selected?.id as string),
+    enabled: selected?.status === "ready",
+  });
   const historyQuery = useQuery({
     queryKey: ["project-history", projectId],
     queryFn: () => getProjectHistory(projectId),
@@ -537,9 +570,13 @@ export function WorkspaceClient({ projectId }: { projectId: string }) {
             disabled={selected?.status !== "ready"}
             onApply={handleApplyPreset}
             onReset={handleResetScene}
+            onSaveCustom={(presetName) => saveCustomMutation.mutate(presetName)}
+            onDeleteCustom={(presetId) => deleteCustomMutation.mutate(presetId)}
+            savingCustom={saveCustomMutation.isPending}
           />
           <SceneControls
             config={sceneConfig}
+            recommendations={cameraRecsQuery.data?.recommendations}
             onConfigChange={handleConfigChange}
             onAngle={requestAngle}
             onReset={handleResetScene}

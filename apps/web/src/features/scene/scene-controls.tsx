@@ -7,10 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
+import type { CameraRecommendation } from "@/lib/api";
+
 import type { SceneConfig } from "./scene-config";
 
 interface SceneControlsProps {
   config: SceneConfig;
+  recommendations?: CameraRecommendation[];
   onConfigChange: (config: SceneConfig) => void;
   onAngle: (azimuthDeg: number, elevationDeg: number) => void;
   onReset: () => void;
@@ -130,6 +133,7 @@ const selectClass =
 
 export function SceneControls({
   config,
+  recommendations,
   onConfigChange,
   onAngle,
   onReset,
@@ -221,6 +225,27 @@ export function SceneControls({
             ))}
           </div>
         </div>
+        {recommendations && recommendations.length > 0 && (
+          <div>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Recommended for this model&apos;s proportions (camera intelligence)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {recommendations.slice(0, 3).map((rec) => (
+                <button
+                  key={rec.name}
+                  type="button"
+                  title={`${rec.reason} (score ${rec.score})`}
+                  className="rounded-full border border-primary/50 px-2.5 py-1 text-[11px] font-medium hover:bg-primary/10"
+                  disabled={disabled}
+                  onClick={() => onAngle(rec.azimuth_deg, rec.elevation_deg)}
+                >
+                  {rec.name} · {Math.round(rec.score * 100)}%
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <SliderRow
           label="Azimuth"
           display={`${azimuth}°`}
@@ -283,6 +308,13 @@ export function SceneControls({
         <SliderRow label="Rim light" display={config.lighting.rim_intensity.toFixed(1)} min={0} max={5} step={0.1} value={config.lighting.rim_intensity} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, rim_intensity: v } })} />
         <SliderRow label="Environment" display={config.lighting.environment_intensity.toFixed(1)} min={0} max={3} step={0.1} value={config.lighting.environment_intensity} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, environment_intensity: v } })} />
         <ToggleRow label="Shadows" checked={config.lighting.shadows_enabled} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, shadows_enabled: v } })} />
+        <ColorRow label="Key color" value={config.lighting.key_color} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, key_color: v } })} />
+        <ColorRow label="Fill color" value={config.lighting.fill_color} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, fill_color: v } })} />
+        <ColorRow label="Rim color" value={config.lighting.rim_color} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, rim_color: v } })} />
+        <SliderRow label="Key direction azimuth" display={`${config.lighting.key_azimuth_deg}°`} min={-180} max={180} step={1} value={config.lighting.key_azimuth_deg} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, key_azimuth_deg: v } })} />
+        <SliderRow label="Key direction elevation" display={`${config.lighting.key_elevation_deg}°`} min={0} max={90} step={1} value={config.lighting.key_elevation_deg} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, key_elevation_deg: v } })} />
+        <SliderRow label="Shadow softness" display={config.lighting.shadow_softness.toFixed(2)} min={0} max={1} step={0.05} value={config.lighting.shadow_softness} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, shadow_softness: v } })} />
+        <SliderRow label="Exposure" display={`${config.lighting.exposure.toFixed(1)} EV`} min={-2} max={2} step={0.1} value={config.lighting.exposure} disabled={disabled} onChange={(v) => set({ lighting: { ...config.lighting, exposure: v } })} />
       </Section>
 
       <Section title="Background & ground">
@@ -339,6 +371,20 @@ export function SceneControls({
             <option value="2048x2048">2048 × 2048</option>
             <option value="1920x1080">1920 × 1080</option>
             <option value="1024x768">1024 × 768</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-xs text-muted-foreground">Format</span>
+          <select
+            className={cn(selectClass, "mt-1")}
+            value={config.output.format}
+            disabled={disabled}
+            onChange={(e) =>
+              set({ output: { ...config.output, format: e.target.value as SceneConfig["output"]["format"] } })
+            }
+          >
+            <option value="png">PNG</option>
+            <option value="jpeg">JPEG</option>
           </select>
         </label>
         <label className="block">

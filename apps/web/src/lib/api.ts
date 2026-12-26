@@ -196,6 +196,9 @@ export interface RenderJob {
   angle_name: string;
   preset_id: string | null;
   preset_version: string | null;
+  project_id: string | null;
+  output_count: number;
+  thumbnail_url: string | null;
   engine: string;
   width: number;
   height: number;
@@ -272,6 +275,7 @@ export interface Preset {
   description: string;
   category: string;
   version: string;
+  source: string;
   thumbnail: {
     icon: string;
     background_color: string;
@@ -377,6 +381,7 @@ export interface AIBackground {
   model_id: string | null;
   prompt: string;
   provider: string;
+  kind: string;
   status: string;
   width: number | null;
   height: number | null;
@@ -421,6 +426,105 @@ export function cancelAIBackground(backgroundId: string): Promise<AIBackground> 
 
 export function aiBackgroundUrl(backgroundId: string): string {
   return `${API_BASE_URL}/api/v1/ai/backgrounds/${backgroundId}/content`;
+}
+
+export interface BackgroundLibraryEntry {
+  id: string;
+  name: string;
+  category: string;
+  kind: string;
+  description: string;
+  width: number;
+  height: number;
+}
+
+export interface CameraRecommendation {
+  name: string;
+  azimuth_deg: number;
+  elevation_deg: number;
+  score: number;
+  reason: string;
+}
+
+export interface CameraRecommendations {
+  center: number[];
+  size: number[];
+  shape_class: string;
+  hero_angle: string;
+  recommendations: CameraRecommendation[];
+}
+
+export function listBackgroundLibrary(): Promise<BackgroundLibraryEntry[]> {
+  return apiFetch<BackgroundLibraryEntry[]>("/api/v1/backgrounds/library");
+}
+
+export function libraryContentUrl(entryId: string): string {
+  return `${API_BASE_URL}/api/v1/backgrounds/library/${entryId}/content`;
+}
+
+export function materializeBackground(
+  entryId: string,
+  modelId?: string | null,
+): Promise<AIBackground> {
+  return apiFetch<AIBackground>(`/api/v1/backgrounds/library/${entryId}/materialize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model_id: modelId ?? null }),
+  });
+}
+
+export function listMyBackgrounds(): Promise<AIBackground[]> {
+  return apiFetch<AIBackground[]>("/api/v1/backgrounds");
+}
+
+export async function uploadBackground(
+  file: File,
+  modelId: string | null,
+  kind = "backdrop",
+): Promise<AIBackground> {
+  const form = new FormData();
+  form.append("file", file);
+  if (modelId) form.append("model_id", modelId);
+  form.append("kind", kind);
+  const response = await fetch(`${API_BASE_URL}/api/v1/backgrounds/upload`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  if (!response.ok) {
+    let detail = `Upload failed (${response.status})`;
+    try {
+      detail = ((await response.json()) as { detail?: string }).detail ?? detail;
+    } catch {
+      // keep generic
+    }
+    throw new ApiError(response.status, detail);
+  }
+  return (await response.json()) as AIBackground;
+}
+
+export function deleteBackground(backgroundId: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/backgrounds/${backgroundId}`, { method: "DELETE" });
+}
+
+export function createCustomPreset(name: string, config: SceneConfig): Promise<Preset> {
+  return apiFetch<Preset>("/api/v1/presets/custom", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, config }),
+  });
+}
+
+export function deleteCustomPreset(presetId: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/presets/custom/${presetId}`, { method: "DELETE" });
+}
+
+export function listRenderJobs(limit = 20): Promise<RenderJob[]> {
+  return apiFetch<RenderJob[]>(`/api/v1/render-jobs?limit=${limit}`);
+}
+
+export function getCameraRecommendations(modelId: string): Promise<CameraRecommendations> {
+  return apiFetch<CameraRecommendations>(`/api/v1/models/${modelId}/camera-recommendations`);
 }
 
 export function modelContentUrl(modelId: string): string {

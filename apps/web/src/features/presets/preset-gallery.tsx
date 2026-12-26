@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bookmark,
   Circle,
   Clapperboard,
   Gem,
@@ -8,8 +9,10 @@ import {
   Loader2,
   ShoppingBag,
   Sun,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -22,6 +25,7 @@ const ICONS: Record<string, LucideIcon> = {
   clapperboard: Clapperboard,
   "shopping-bag": ShoppingBag,
   sun: Sun,
+  bookmark: Bookmark,
 };
 
 interface PresetGalleryProps {
@@ -33,6 +37,9 @@ interface PresetGalleryProps {
   disabled: boolean;
   onApply: (preset: Preset) => void;
   onReset: () => void;
+  onSaveCustom?: (name: string) => void;
+  onDeleteCustom?: (presetId: string) => void;
+  savingCustom?: boolean;
 }
 
 export function PresetGallery({
@@ -44,7 +51,11 @@ export function PresetGallery({
   disabled,
   onApply,
   onReset,
+  onSaveCustom,
+  onDeleteCustom,
+  savingCustom,
 }: PresetGalleryProps) {
+  const [customName, setCustomName] = useState("");
   return (
     <section aria-label="Rendering presets" className="rounded-xl border border-border p-4">
       <div className="flex items-center justify-between">
@@ -59,6 +70,32 @@ export function PresetGallery({
           </button>
         )}
       </div>
+
+      {onSaveCustom && (
+        <form
+          className="mt-3 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (customName.trim()) {
+              onSaveCustom(customName.trim());
+              setCustomName("");
+            }
+          }}
+        >
+          <input
+            value={customName}
+            onChange={(e) => setCustomName(e.target.value)}
+            placeholder="Name your current scene…"
+            aria-label="Custom preset name"
+            className="h-9 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-sm"
+            maxLength={120}
+            disabled={disabled || savingCustom}
+          />
+          <Button type="submit" size="sm" variant="outline" disabled={disabled || savingCustom || !customName.trim()}>
+            Save preset
+          </Button>
+        </form>
+      )}
 
       {loading ? (
         <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
@@ -109,6 +146,20 @@ export function PresetGallery({
                   >
                     {applied ? (customized ? "Applied · customized" : "Applied") : "Apply"}
                   </Button>
+                  {preset.source === "custom" && onDeleteCustom && (
+                    <button
+                      type="button"
+                      aria-label={`Delete preset ${preset.name}`}
+                      className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-red-300"
+                      onClick={() => {
+                        if (window.confirm(`Delete preset "${preset.name}"?`)) {
+                          onDeleteCustom(preset.id);
+                        }
+                      }}
+                    >
+                      <Trash2 className="size-3.5" /> Delete preset
+                    </button>
+                  )}
                 </div>
               </li>
             );

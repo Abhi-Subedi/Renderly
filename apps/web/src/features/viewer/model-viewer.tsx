@@ -192,7 +192,10 @@ function SceneContent({ url, config }: { url: string; config: SceneConfig }) {
   useEffect(() => {
     const light = keyLightRef.current;
     if (!light) return;
-    const dir = directionFromAngles(35, 50);
+    const dir = directionFromAngles(
+      config.lighting.key_azimuth_deg,
+      config.lighting.key_elevation_deg,
+    );
     light.position.set(
       center[0] + dir[0] * radius * 4,
       center[1] + dir[1] * radius * 4,
@@ -208,7 +211,7 @@ function SceneContent({ url, config }: { url: string; config: SceneConfig }) {
     cam.near = 0.1;
     cam.far = radius * 10;
     cam.updateProjectionMatrix();
-  }, [center, radius]);
+  }, [center, radius, config.lighting.key_azimuth_deg, config.lighting.key_elevation_deg]);
 
   const { lighting, ground, background } = config;
 
@@ -219,17 +222,22 @@ function SceneContent({ url, config }: { url: string; config: SceneConfig }) {
       <directionalLight
         ref={keyLightRef}
         intensity={lighting.key_intensity}
+        color={lighting.key_color}
         castShadow={lighting.shadows_enabled}
         shadow-mapSize={[2048, 2048]}
+        shadow-radius={lighting.shadow_softness * 8}
       />
       <directionalLight
         position={[center[0] - radius * 3, center[1] + radius, center[2] + radius * 2]}
         intensity={lighting.fill_intensity}
+        color={lighting.fill_color}
       />
       <directionalLight
         position={[center[0] - radius * 2, center[1] + radius * 2, center[2] - radius * 3]}
         intensity={lighting.rim_intensity}
+        color={lighting.rim_color}
       />
+      <ExposureSetter exposure={lighting.exposure} />
 
       {/* Outer group at bbox center (rotation pivot), inner model recentered. */}
       <group position={center} quaternion={quaternion}>
@@ -248,6 +256,14 @@ function SceneContent({ url, config }: { url: string; config: SceneConfig }) {
       <CameraRig center={center} rotatedSize={rotated.size} radius={radius} config={config} />
     </>
   );
+}
+
+function ExposureSetter({ exposure }: { exposure: number }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    gl.toneMappingExposure = Math.pow(2, exposure);
+  }, [gl, exposure]);
+  return null;
 }
 
 function LoadingOverlay() {

@@ -7,7 +7,14 @@ import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { createProject, deleteProject, listProjects, renameProject } from "@/lib/api";
+import {
+  API_BASE_URL,
+  createProject,
+  deleteProject,
+  listProjects,
+  listRenderJobs,
+  renameProject,
+} from "@/lib/api";
 
 export function DashboardClient() {
   const queryClient = useQueryClient();
@@ -16,6 +23,10 @@ export function DashboardClient() {
   const projectsQuery = useQuery({
     queryKey: ["projects"],
     queryFn: listProjects,
+  });
+  const recentJobsQuery = useQuery({
+    queryKey: ["recent-jobs"],
+    queryFn: () => listRenderJobs(8),
   });
 
   const createMutation = useMutation({
@@ -198,6 +209,36 @@ export function DashboardClient() {
             </li>
           ))}
         </ul>
+      )}
+
+      {recentJobsQuery.data && recentJobsQuery.data.length > 0 && (
+        <section aria-label="Recent renders">
+          <h2 className="text-base font-medium">Recent renders</h2>
+          <ul className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+            {recentJobsQuery.data.map((job) => (
+              <li key={job.id} className="overflow-hidden rounded-xl border border-border">
+                <Link href={job.project_id ? `/workspace/${job.project_id}` : "/dashboard"}>
+                  {job.thumbnail_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={`${API_BASE_URL}${job.thumbnail_url}`}
+                      alt={`${job.angle_name} render`}
+                      className="aspect-square w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex aspect-square items-center justify-center bg-muted text-xs text-muted-foreground">
+                      {job.status}
+                    </div>
+                  )}
+                  <div className="p-2 text-xs text-muted-foreground">
+                    <span className="font-medium text-foreground">{job.angle_name}</span> ·{" "}
+                    {job.status} · {new Date(job.created_at).toLocaleDateString()}
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </main>
   );

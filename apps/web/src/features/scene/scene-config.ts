@@ -30,6 +30,18 @@ export interface LightingConfig {
   rim_intensity: number;
   environment_intensity: number;
   shadows_enabled: boolean;
+  key_color: string;
+  fill_color: string;
+  rim_color: string;
+  key_azimuth_deg: number;
+  key_elevation_deg: number;
+  shadow_softness: number;
+  exposure: number;
+}
+
+export interface EnvironmentConfig {
+  hdri_id: string | null;
+  hdri_url: string | null;
 }
 
 export interface BackgroundConfig {
@@ -49,7 +61,7 @@ export interface GroundConfig {
 export interface OutputConfig {
   width: number;
   height: number;
-  format: "png";
+  format: "png" | "jpeg";
 }
 
 export interface RenderQualityConfig {
@@ -60,6 +72,9 @@ export interface RenderQualityConfig {
 
 export interface SceneConfig {
   version: 1;
+  preset_id: string | null;
+  preset_version: string | null;
+  environment: EnvironmentConfig;
   camera: CameraConfig;
   orientation: OrientationConfig;
   lighting: LightingConfig;
@@ -82,6 +97,9 @@ export const STANDARD_ANGLE_NAMES = [
 export function defaultSceneConfig(): SceneConfig {
   return {
     version: 1,
+    preset_id: null,
+    preset_version: null,
+    environment: { hdri_id: null, hdri_url: null },
     camera: { type: "perspective", fov_deg: 40, margin: 1.2 },
     orientation: { euler_deg: [0, 0, 0] },
     lighting: {
@@ -90,6 +108,13 @@ export function defaultSceneConfig(): SceneConfig {
       rim_intensity: 1.5,
       environment_intensity: 0.6,
       shadows_enabled: true,
+      key_color: "#ffffff",
+      fill_color: "#dbeafe",
+      rim_color: "#ffffff",
+      key_azimuth_deg: 35,
+      key_elevation_deg: 50,
+      shadow_softness: 0.5,
+      exposure: 0,
     },
     background: {
       type: "solid",
