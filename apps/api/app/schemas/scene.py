@@ -56,6 +56,18 @@ class LightingConfig(BaseModel):
     rim_intensity: float = Field(default=1.5, ge=0, le=10)
     environment_intensity: float = Field(default=0.6, ge=0, le=5)
     shadows_enabled: bool = True
+    key_color: str = "#ffffff"
+    fill_color: str = "#dbeafe"
+    rim_color: str = "#ffffff"
+    key_azimuth_deg: float = Field(default=35.0, ge=-180, le=180)
+    key_elevation_deg: float = Field(default=50.0, ge=0, le=90)
+    shadow_softness: float = Field(default=0.5, ge=0, le=1)
+    exposure: float = Field(default=0.0, ge=-3, le=3)
+
+    @field_validator("key_color", "fill_color", "rim_color")
+    @classmethod
+    def _check_light_colors(cls, value: str) -> str:
+        return _validate_hex_color(value)
 
 
 class BackgroundConfig(BaseModel):
@@ -84,10 +96,17 @@ class GroundConfig(BaseModel):
         return _validate_hex_color(value)
 
 
+class EnvironmentConfig(BaseModel):
+    """HDRI environment for illumination/reflections (not a backdrop)."""
+
+    hdri_id: str | None = None
+    hdri_url: str | None = None
+
+
 class OutputConfig(BaseModel):
     width: int = Field(default=1024, ge=16, le=8192)
     height: int = Field(default=1024, ge=16, le=8192)
-    format: Literal["png"] = "png"
+    format: Literal["png", "jpeg"] = "png"
 
 
 class RenderQualityConfig(BaseModel):
@@ -108,6 +127,9 @@ DEFAULT_ANGLES = [
 
 class SceneConfig(BaseModel):
     version: Literal[1] = 1
+    preset_id: str | None = None
+    preset_version: str | None = None
+    environment: EnvironmentConfig = Field(default_factory=EnvironmentConfig)
     camera: CameraConfig = Field(default_factory=CameraConfig)
     orientation: OrientationConfig = Field(default_factory=OrientationConfig)
     lighting: LightingConfig = Field(default_factory=LightingConfig)

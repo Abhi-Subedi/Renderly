@@ -206,6 +206,24 @@ async def save_model_scene(
     return prepared
 
 
+@router.get("/{model_id}/camera-recommendations")
+async def get_camera_recommendations(
+    model_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Deterministic camera-angle recommendations from model proportions."""
+    from app.services.camera_intelligence import recommend_cameras
+
+    asset = await get_owned_model(db, model_id, user)
+    if asset.bounding_box_min is None or asset.bounding_box_max is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Model has no bounding box yet (processing not finished).",
+        )
+    return recommend_cameras(asset.bounding_box_min, asset.bounding_box_max)
+
+
 @router.delete("/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_model(
     model_id: UUID,

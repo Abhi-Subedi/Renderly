@@ -6,6 +6,7 @@ from app.models.model_asset import ModelAsset
 from app.models.project import Project
 from app.models.render_job import RenderBatch, RenderJob, RenderOutput
 from app.models.user import User
+from app.models.user_preset import UserPreset
 
 __all__ = [
     "AIBackground",
@@ -17,5 +18,6 @@ __all__ = [
     "RenderJob",
     "RenderOutput",
     "User",
+    "UserPreset",
     "UserSession",
 ]

@@ -26,6 +26,7 @@ class AIBackground(UuidPkMixin, TimestampMixin, Base):
     )
     prompt: Mapped[str] = mapped_column(String(500), nullable=False)
     provider: Mapped[str] = mapped_column(String(32), nullable=False, default="disabled")
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="backdrop")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued", index=True)
     storage_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)

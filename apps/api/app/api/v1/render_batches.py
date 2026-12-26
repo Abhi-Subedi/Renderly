@@ -24,7 +24,7 @@ from starlette.background import BackgroundTask
 
 from app.api.deps import get_current_user
 from app.api.v1.models import get_owned_model
-from app.api.v1.render_jobs import _enqueue_render, _validate_render_limits
+from app.api.v1.render_jobs import _enqueue_render, _validate_render_limits, resolve_preset
 from app.db.session import get_db_session
 from app.models.render_job import RenderBatch, RenderJob, RenderOutput
 from app.models.user import User
@@ -41,7 +41,6 @@ from app.services.batch_status import (
     FINAL_CHILD_STATUSES,
     compute_batch_status,
 )
-from app.services.presets import get_preset
 from app.services.scene_preparation import prepare_scene
 from app.storage import get_storage
 
@@ -142,7 +141,9 @@ async def create_render_batch(
             detail=f"Model is not ready for rendering (status={model.status}).",
         )
 
-    preset = get_preset(payload.preset_id) if payload.preset_id else None
+    preset = (
+        await resolve_preset(db, user, payload.preset_id) if payload.preset_id else None
+    )
     if payload.preset_id and preset is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Preset '{payload.preset_id}' not found"

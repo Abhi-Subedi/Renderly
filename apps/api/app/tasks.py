@@ -229,7 +229,35 @@ def _render_attempt(job_id: UUID, maker, engine) -> str:
                 bg_path.write_bytes(storage.read_bytes(bg_key))
                 background_image_path = str(bg_path)
 
-            output_path = Path(workdir) / "output.png"
+            # HDRI environment resolves like the backdrop (stored bytes only).
+            environment_image_path: str | None = None
+            env_cfg = config.environment
+            if env_cfg and env_cfg.hdri_id:
+                from app.models.ai_background import AIBackground
+
+                try:
+                    env_uuid = UUID(str(env_cfg.hdri_id))
+                except ValueError as exc:
+                    raise RenderError("Invalid HDRI environment id.", kind="validation") from exc
+                with maker() as session:
+                    env_bg = session.get(AIBackground, env_uuid)
+                    if (
+                        env_bg is None
+                        or env_bg.user_id != job_user_id
+                        or env_bg.status != "completed"
+                        or not env_bg.storage_key
+                        or not storage.exists(env_bg.storage_key)
+                    ):
+                        raise RenderError(
+                            "HDRI environment image is missing or not ready.", kind="validation"
+                        )
+                    env_key = env_bg.storage_key
+                env_path = Path(workdir) / "environment.png"
+                env_path.write_bytes(storage.read_bytes(env_key))
+                environment_image_path = str(env_path)
+
+            out_ext = "jpg" if config.output.format == "jpeg" else "png"
+            output_path = Path(workdir) / f"output.{out_ext}"
             job_payload = {
                 "config": config.model_dump(mode="json"),
                 "prepared": prepared.model_dump(mode="json"),
@@ -237,6 +265,7 @@ def _render_attempt(job_id: UUID, maker, engine) -> str:
                 "model_path": str(model_path),
                 "output_path": str(output_path),
                 "background_image_path": background_image_path,
+                "environment_image_path": environment_image_path,
             }
             job_json_path = Path(workdir) / "job.json"
             job_json_path.write_text(json.dumps(job_payload), encoding="utf-8")
@@ -264,7 +293,7 @@ def _render_attempt(job_id: UUID, maker, engine) -> str:
                 for chunk in iter(lambda: fh.read(1024 * 1024), b""):
                     hasher.update(chunk)
                     size += len(chunk)
-            filename = f"render-{job_id}-{angle.name}.png"
+            filename = f"render-{job_id}-{angle.name}.{out_ext}"
             out_key = f"render-outputs/{job_id}/{filename}"
             try:
                 storage.save_file(str(output_path), out_key, "image/png")
@@ -291,7 +320,7 @@ def _render_attempt(job_id: UUID, maker, engine) -> str:
                         user_id=job.user_id,
                         angle_name=angle.name,
                         filename=filename,
-                        format="png",
+                        format=config.output.format,
                         width=int(manifest.get("width", job.width)),
                         height=int(manifest.get("height", job.height)),
                         size_bytes=size,

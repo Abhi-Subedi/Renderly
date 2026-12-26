@@ -46,6 +46,7 @@ class BackgroundResponse(BaseModel):
     model_id: UUID | None = None
     prompt: str
     provider: str
+    kind: str = "backdrop"
     status: str
     width: int | None = None
     height: int | None = None

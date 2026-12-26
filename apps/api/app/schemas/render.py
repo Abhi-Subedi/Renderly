@@ -26,6 +26,9 @@ class RenderJobResponse(BaseModel):
     angle_name: str
     preset_id: str | None = None
     preset_version: str | None = None
+    project_id: UUID | None = None
+    output_count: int = 0
+    thumbnail_url: str | None = None
     engine: str
     width: int
     height: int
@@ -75,7 +78,13 @@ class PresetResponse(BaseModel):
     description: str
     category: str
     version: str
+    source: str = "builtin"
     thumbnail: PresetThumbnail
+    config: SceneConfig
+
+
+class UserPresetCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
     config: SceneConfig
 
 

@@ -10,7 +10,7 @@ import logging
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from app.api.deps import get_current_user
 from app.api.v1.models import get_owned_model
 from app.core.config import get_settings
 from app.db.session import get_db_session
+from app.models.model_asset import ModelAsset
 from app.models.render_job import RenderJob, RenderOutput
 from app.models.user import User
 from app.schemas.render import (
@@ -36,6 +37,29 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["render-jobs"])
 
 _FINAL = ("completed", "partially_completed", "failed", "cancelled")
+
+
+async def resolve_preset(db: AsyncSession, user: User, preset_id: str) -> dict | None:
+    """Built-in preset by slug, or the user's custom preset by UUID."""
+    from app.models.user_preset import UserPreset
+    from app.services.presets import get_preset
+
+    builtin = get_preset(preset_id)
+    if builtin is not None:
+        return builtin
+    try:
+        preset_uuid = UUID(preset_id)
+    except ValueError:
+        return None
+    row = await db.get(UserPreset, preset_uuid)
+    if row is None or row.user_id != user.id:
+        return None
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "version": "custom-1",
+        "config": row.config,
+    }
 
 
 async def get_owned_job(db: AsyncSession, job_id: UUID, user: User) -> RenderJob:
@@ -114,9 +138,7 @@ async def create_render_job(
 
     preset = None
     if payload.preset_id:
-        from app.services.presets import get_preset
-
-        preset = get_preset(payload.preset_id)
+        preset = await resolve_preset(db, user, payload.preset_id)
         if preset is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -184,6 +206,38 @@ async def create_render_job(
     await _enqueue_render(job.id)
     await db.refresh(job)
     return job
+
+
+@router.get("", response_model=list[RenderJobResponse])
+async def list_render_jobs(
+    limit: int = Query(default=20, ge=1, le=50),
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
+) -> list[RenderJobResponse]:
+    """Recent render jobs for the current user (dashboard)."""
+    result = await db.execute(
+        select(RenderJob)
+        .where(RenderJob.user_id == user.id)
+        .order_by(RenderJob.created_at.desc())
+        .limit(limit)
+    )
+    responses: list[RenderJobResponse] = []
+    for job in result.scalars().all():
+        response = RenderJobResponse.model_validate(job)
+        model = await db.get(ModelAsset, job.model_id)
+        response.project_id = model.project_id if model else None
+        out_result = await db.execute(
+            select(RenderOutput)
+            .where(RenderOutput.job_id == job.id)
+            .order_by(RenderOutput.created_at)
+        )
+        outputs = list(out_result.scalars().all())
+        response.output_count = len(outputs)
+        if outputs:
+            first = outputs[0]
+            response.thumbnail_url = f"/api/v1/render-jobs/{job.id}/outputs/{first.id}/content"
+        responses.append(response)
+    return responses
 
 
 @router.get("/{job_id}", response_model=RenderJobResponse)

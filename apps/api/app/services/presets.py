@@ -36,6 +36,7 @@ def _config(**sections) -> dict:
 
 
 def _preset(preset_id, name, description, category, icon, thumbnail_bg, config, *, gradient=None):
+    config = {**config, "preset_id": preset_id, "preset_version": "1.0.0"}
     return {
         "id": preset_id,
         "name": name,
