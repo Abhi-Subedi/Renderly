@@ -127,5 +127,5 @@ npm run build
 - [x] Stage 4 — Blender rendering engine (real headless Blender renders, Eevee default)
 - [x] Stage 5 — Presets & multi-angle generation (6 presets, batch renders, ZIP download)
 - [x] Stage 6 — AI scene assistant & AI backgrounds (structured proposals, approval flow, composited backdrops)
-- [ ] Stage 7 — Projects, history, real authentication
+- [x] Stage 7 — Projects, history, real authentication (register/login/logout/reset, sessions)
 - [ ] Stage 8 — Testing hardening & deployment

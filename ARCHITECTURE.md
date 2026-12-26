@@ -116,6 +116,18 @@ backend env (`OPENAI_API_KEY`, `AI_PROVIDER`); with no provider
 configured the endpoints return 503. The deterministic `fake` provider
 is a local-dev/test stand-in, not a real model.
 
+Stage 7 projects/auth/history: projects support rename/delete (explicit
+child cleanup + storage removal) and `GET /projects/{id}/history`
+(models, jobs, batches, AI backgrounds, AI proposals — persisted in
+Postgres with files only in object storage). Authentication is
+email/password (Argon2id) with server-side sessions (random token,
+SHA-256 hash stored, httpOnly cookie), login throttling/lockout, and
+single-use hashed password-reset tokens delivered via a console/SMTP
+email provider. Every project/model/job/batch/background operation
+checks ownership against the session user (404 on mismatch). The legacy
+stub user survives only behind `ALLOW_STUB_USER` (default off; tests
+override the dependency). AI proposals are persisted per model.
+
 Health endpoints (no URLs/secrets in payloads):
 
 - `GET /api/v1/health` — aggregate `{status, app, checks{database, redis}}`; 200 / 503.
