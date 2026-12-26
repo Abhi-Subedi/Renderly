@@ -22,10 +22,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
+from app.api.deps import get_current_user
 from app.api.v1.models import get_owned_model
 from app.api.v1.render_jobs import _enqueue_render, _validate_render_limits
 from app.db.session import get_db_session
 from app.models.render_job import RenderBatch, RenderJob, RenderOutput
+from app.models.user import User
 from app.schemas.render import (
     RenderBatchCreate,
     RenderBatchResponse,
@@ -41,7 +43,6 @@ from app.services.batch_status import (
 )
 from app.services.presets import get_preset
 from app.services.scene_preparation import prepare_scene
-from app.services.users import get_or_create_stub_user
 from app.storage import get_storage
 
 logger = logging.getLogger(__name__)
@@ -98,8 +99,7 @@ async def recompute_batch(db: AsyncSession, batch: RenderBatch) -> RenderBatch:
     return batch
 
 
-async def get_owned_batch(db: AsyncSession, batch_id: UUID) -> RenderBatch:
-    user = await get_or_create_stub_user(db)
+async def get_owned_batch(db: AsyncSession, batch_id: UUID, user: User) -> RenderBatch:
     batch = await db.get(RenderBatch, batch_id)
     if batch is None or batch.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Render batch not found")
@@ -133,9 +133,9 @@ async def _batch_response(db: AsyncSession, batch: RenderBatch) -> RenderBatchRe
 async def create_render_batch(
     payload: RenderBatchCreate,
     db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> RenderBatchResponse:
-    user = await get_or_create_stub_user(db)
-    model = await get_owned_model(db, payload.model_id)
+    model = await get_owned_model(db, payload.model_id, user)
     if model.status != "ready":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -202,6 +202,8 @@ async def create_render_batch(
             status="queued",
             config=copy.deepcopy(config_snapshot),
             angle_name=angle_name,
+            preset_id=batch.preset_id,
+            preset_version=batch.preset_version,
             engine=config.quality.engine,
             width=config.output.width,
             height=config.output.height,
@@ -219,10 +221,12 @@ async def create_render_batch(
 
 @router.get("/by-model/{model_id}", response_model=list[RenderBatchResponse])
 async def list_model_batches(
-    model_id: UUID, db: AsyncSession = Depends(get_db_session)
+    model_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> list[RenderBatchResponse]:
     """All batches for a model, newest first (workspace restores the latest)."""
-    await get_owned_model(db, model_id)
+    await get_owned_model(db, model_id, user)
     result = await db.execute(
         select(RenderBatch)
         .where(RenderBatch.model_id == model_id)
@@ -237,16 +241,20 @@ async def list_model_batches(
 
 @router.get("/{batch_id}", response_model=RenderBatchResponse)
 async def get_render_batch(
-    batch_id: UUID, db: AsyncSession = Depends(get_db_session)
+    batch_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> RenderBatchResponse:
-    return await _batch_response(db, await get_owned_batch(db, batch_id))
+    return await _batch_response(db, await get_owned_batch(db, batch_id, user))
 
 
 @router.get("/{batch_id}/results", response_model=RenderBatchResultsResponse)
 async def get_batch_results(
-    batch_id: UUID, db: AsyncSession = Depends(get_db_session)
+    batch_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> RenderBatchResultsResponse:
-    batch = await get_owned_batch(db, batch_id)
+    batch = await get_owned_batch(db, batch_id, user)
     batch_response = await _batch_response(db, batch)
     jobs_result = await db.execute(
         select(RenderJob).where(RenderJob.batch_id == batch.id).order_by(RenderJob.created_at)
@@ -285,9 +293,11 @@ async def get_batch_results(
 
 @router.post("/{batch_id}/cancel", response_model=RenderBatchResponse)
 async def cancel_render_batch(
-    batch_id: UUID, db: AsyncSession = Depends(get_db_session)
+    batch_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> RenderBatchResponse:
-    batch = await get_owned_batch(db, batch_id)
+    batch = await get_owned_batch(db, batch_id, user)
     jobs_result = await db.execute(select(RenderJob).where(RenderJob.batch_id == batch.id))
     for job in jobs_result.scalars().all():
         if job.status in _FINAL_CHILD:
@@ -305,9 +315,11 @@ async def cancel_render_batch(
 
 @router.post("/{batch_id}/retry-failed", response_model=RenderBatchResponse)
 async def retry_failed_in_batch(
-    batch_id: UUID, db: AsyncSession = Depends(get_db_session)
+    batch_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> RenderBatchResponse:
-    batch = await get_owned_batch(db, batch_id)
+    batch = await get_owned_batch(db, batch_id, user)
     jobs_result = await db.execute(
         select(RenderJob).where(
             RenderJob.batch_id == batch.id, RenderJob.status == "failed"
@@ -335,9 +347,11 @@ async def retry_failed_in_batch(
 
 @router.get("/{batch_id}/download-zip")
 async def download_batch_zip(
-    batch_id: UUID, db: AsyncSession = Depends(get_db_session)
+    batch_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> FileResponse:
-    batch = await get_owned_batch(db, batch_id)
+    batch = await get_owned_batch(db, batch_id, user)
     jobs_result = await db.execute(select(RenderJob.id).where(RenderJob.batch_id == batch.id))
     job_ids = list(jobs_result.scalars().all())
     outputs: list[RenderOutput] = []

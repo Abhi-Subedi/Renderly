@@ -23,15 +23,16 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.deps import get_current_user
 from app.api.v1.projects import get_owned_project
 from app.api.v1.schemas import ModelResponse
 from app.core.config import get_settings
 from app.db.session import get_db_session, get_sessionmaker_dep
 from app.models.model_asset import ModelAsset
+from app.models.user import User
 from app.schemas.scene import PreparedScene, SceneConfig, default_scene_config
 from app.services.model_processing import ModelValidationError, extract_metadata
 from app.services.scene_preparation import prepare_scene
-from app.services.users import get_or_create_stub_user
 from app.storage import get_storage
 
 logger = logging.getLogger(__name__)
@@ -43,8 +44,7 @@ _CONTENT_TYPES = {"glb": "model/gltf-binary", "gltf": "model/gltf+json"}
 _CHUNK = 1024 * 1024
 
 
-async def get_owned_model(db: AsyncSession, model_id: UUID) -> ModelAsset:
-    user = await get_or_create_stub_user(db)
+async def get_owned_model(db: AsyncSession, model_id: UUID, user: User) -> ModelAsset:
     asset = await db.get(ModelAsset, model_id)
     if asset is None or asset.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found")
@@ -72,10 +72,10 @@ async def upload_model(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db_session),
     sessionmaker: async_sessionmaker[AsyncSession] = Depends(get_sessionmaker_dep),
+    user: User = Depends(get_current_user),
 ) -> ModelAsset:
     settings = get_settings()
-    project = await get_owned_project(db, project_id)
-    user = await get_or_create_stub_user(db)
+    project = await get_owned_project(db, project_id, user)
 
     filename = Path(file.filename or "").name
     fmt = _ALLOWED_EXTENSIONS.get(Path(filename).suffix.lower())
@@ -145,16 +145,20 @@ async def upload_model(
 
 @router.get("/{model_id}", response_model=ModelResponse)
 async def get_model(
-    model_id: UUID, db: AsyncSession = Depends(get_db_session)
+    model_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> ModelAsset:
-    return await get_owned_model(db, model_id)
+    return await get_owned_model(db, model_id, user)
 
 
 @router.get("/{model_id}/content")
 async def get_model_content(
-    model_id: UUID, db: AsyncSession = Depends(get_db_session)
+    model_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> Response:
-    asset = await get_owned_model(db, model_id)
+    asset = await get_owned_model(db, model_id, user)
     try:
         data = get_storage().read_bytes(asset.storage_key)
     except FileNotFoundError:
@@ -170,10 +174,12 @@ async def get_model_content(
 
 @router.get("/{model_id}/scene", response_model=PreparedScene)
 async def get_model_scene(
-    model_id: UUID, db: AsyncSession = Depends(get_db_session)
+    model_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> PreparedScene:
     """Prepared scene for the saved config (or defaults). Read-only."""
-    asset = await get_owned_model(db, model_id)
+    asset = await get_owned_model(db, model_id, user)
     config = SceneConfig(**asset.scene_config) if asset.scene_config else default_scene_config()
     try:
         return prepare_scene(asset.id, asset.bounding_box_min, asset.bounding_box_max, config)
@@ -186,9 +192,10 @@ async def save_model_scene(
     model_id: UUID,
     config: SceneConfig,
     db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> PreparedScene:
     """Validate + persist a SceneConfig and its prepared scene (Stage 3)."""
-    asset = await get_owned_model(db, model_id)
+    asset = await get_owned_model(db, model_id, user)
     try:
         prepared = prepare_scene(asset.id, asset.bounding_box_min, asset.bounding_box_max, config)
     except ValueError as exc:
@@ -201,9 +208,11 @@ async def save_model_scene(
 
 @router.delete("/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_model(
-    model_id: UUID, db: AsyncSession = Depends(get_db_session)
+    model_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> Response:
-    asset = await get_owned_model(db, model_id)
+    asset = await get_owned_model(db, model_id, user)
     try:
         get_storage().delete(asset.storage_key)
     except Exception:  # noqa: BLE001 — storage cleanup must not block row deletion

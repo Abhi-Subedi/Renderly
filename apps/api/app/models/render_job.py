@@ -52,6 +52,8 @@ class RenderJob(UuidPkMixin, TimestampMixin, Base):
     config: Mapped[dict] = mapped_column(JsonType, nullable=False)
     angle_name: Mapped[str] = mapped_column(String(64), nullable=False, default="three-quarter")
     engine: Mapped[str] = mapped_column(String(16), nullable=False, default="eevee")
+    preset_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    preset_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     width: Mapped[int] = mapped_column(Integer, nullable=False)
     height: Mapped[int] = mapped_column(Integer, nullable=False)
     # Measurable progress only (parsed from Blender output); null = unknown.

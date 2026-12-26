@@ -47,9 +47,17 @@ async def ai_client(tmp_path, monkeypatch):
         async with maker() as session:
             yield session
 
+    async with maker() as session:
+        stub_user = User(email="dev@renderly.local", display_name="Dev User")
+        session.add(stub_user)
+        await session.commit()
+
+    from app.api.deps import get_current_user
+
     app = create_app()
     app.dependency_overrides[get_db_session] = override_session
     app.dependency_overrides[get_sessionmaker_dep] = lambda: maker
+    app.dependency_overrides[get_current_user] = lambda: stub_user
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

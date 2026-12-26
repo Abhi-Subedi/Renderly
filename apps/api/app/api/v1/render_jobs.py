@@ -15,10 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_user
 from app.api.v1.models import get_owned_model
 from app.core.config import get_settings
 from app.db.session import get_db_session
 from app.models.render_job import RenderJob, RenderOutput
+from app.models.user import User
 from app.schemas.render import (
     RenderJobCreate,
     RenderJobResponse,
@@ -27,7 +29,6 @@ from app.schemas.render import (
 )
 from app.schemas.scene import SceneConfig, default_scene_config
 from app.services.scene_preparation import prepare_scene
-from app.services.users import get_or_create_stub_user
 from app.storage import get_storage
 
 logger = logging.getLogger(__name__)
@@ -37,8 +38,7 @@ router = APIRouter(tags=["render-jobs"])
 _FINAL = ("completed", "partially_completed", "failed", "cancelled")
 
 
-async def get_owned_job(db: AsyncSession, job_id: UUID) -> RenderJob:
-    user = await get_or_create_stub_user(db)
+async def get_owned_job(db: AsyncSession, job_id: UUID, user: User) -> RenderJob:
     job = await db.get(RenderJob, job_id)
     if job is None or job.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Render job not found")
@@ -87,9 +87,9 @@ async def _enqueue_render(job_id: UUID) -> None:
 async def create_render_job(
     payload: RenderJobCreate,
     db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> RenderJob | Response:
-    user = await get_or_create_stub_user(db)
 
     if idempotency_key:
         existing = await db.scalar(
@@ -105,16 +105,31 @@ async def create_render_job(
                 status_code=status.HTTP_200_OK,
             )
 
-    model = await get_owned_model(db, payload.model_id)
+    model = await get_owned_model(db, payload.model_id, user)
     if model.status != "ready":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Model is not ready for rendering (status={model.status}).",
         )
 
-    config = payload.config or (
-        SceneConfig(**model.scene_config) if model.scene_config else default_scene_config()
-    )
+    preset = None
+    if payload.preset_id:
+        from app.services.presets import get_preset
+
+        preset = get_preset(payload.preset_id)
+        if preset is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Preset '{payload.preset_id}' not found",
+            )
+    if payload.config is not None:
+        config = payload.config
+    elif preset is not None:
+        config = SceneConfig(**preset["config"])
+    elif model.scene_config:
+        config = SceneConfig(**model.scene_config)
+    else:
+        config = default_scene_config()
     _validate_render_limits(config)
 
     angle_name = payload.angle_name or config.angles[0].name
@@ -137,6 +152,8 @@ async def create_render_job(
         status="queued",
         config=config.model_dump(mode="json"),
         angle_name=angle_name,
+        preset_id=preset["id"] if preset else None,
+        preset_version=preset["version"] if preset else None,
         engine=config.quality.engine,
         width=config.output.width,
         height=config.output.height,
@@ -171,16 +188,20 @@ async def create_render_job(
 
 @router.get("/{job_id}", response_model=RenderJobResponse)
 async def get_render_job(
-    job_id: UUID, db: AsyncSession = Depends(get_db_session)
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> RenderJob:
-    return await get_owned_job(db, job_id)
+    return await get_owned_job(db, job_id, user)
 
 
 @router.get("/{job_id}/results", response_model=RenderResultsResponse)
 async def get_render_results(
-    job_id: UUID, db: AsyncSession = Depends(get_db_session)
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> RenderResultsResponse:
-    job = await get_owned_job(db, job_id)
+    job = await get_owned_job(db, job_id, user)
     result = await db.execute(
         select(RenderOutput)
         .where(RenderOutput.job_id == job.id)
@@ -210,8 +231,9 @@ async def download_render_output(
     job_id: UUID,
     output_id: UUID,
     db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> Response:
-    job = await get_owned_job(db, job_id)
+    job = await get_owned_job(db, job_id, user)
     output = await db.get(RenderOutput, output_id)
     if output is None or output.job_id != job.id or output.user_id != job.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Output not found")
@@ -235,8 +257,9 @@ async def delete_render_output(
     job_id: UUID,
     output_id: UUID,
     db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> Response:
-    job = await get_owned_job(db, job_id)
+    job = await get_owned_job(db, job_id, user)
     output = await db.get(RenderOutput, output_id)
     if output is None or output.job_id != job.id or output.user_id != job.user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Output not found")
@@ -251,9 +274,11 @@ async def delete_render_output(
 
 @router.post("/{job_id}/cancel", response_model=RenderJobResponse)
 async def cancel_render_job(
-    job_id: UUID, db: AsyncSession = Depends(get_db_session)
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(get_current_user),
 ) -> RenderJob:
-    job = await get_owned_job(db, job_id)
+    job = await get_owned_job(db, job_id, user)
     if job.status in _FINAL:
         return job  # idempotent: cancelling a finished job is a no-op
     job.cancel_requested = True

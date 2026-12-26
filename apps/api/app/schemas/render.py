@@ -11,6 +11,7 @@ from app.schemas.scene import SceneConfig
 class RenderJobCreate(BaseModel):
     model_id: UUID
     config: SceneConfig | None = None  # defaults to model's saved/default config
+    preset_id: str | None = Field(default=None, max_length=64)
     angle_name: str | None = Field(default=None, max_length=64)
 
 
@@ -23,6 +24,8 @@ class RenderJobResponse(BaseModel):
     user_id: UUID
     status: str
     angle_name: str
+    preset_id: str | None = None
+    preset_version: str | None = None
     engine: str
     width: int
     height: int

@@ -12,3 +12,4 @@ redis==6.2.0
 boto3==1.38.41
 python-multipart==0.0.20
 httpx==0.28.1
+argon2-cffi==23.1.0

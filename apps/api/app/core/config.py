@@ -60,6 +60,20 @@ class Settings(BaseSettings):
     ai_model: str = "gpt-4o-mini"
     openai_image_model: str = "gpt-image-1"
 
+    # Authentication (Stage 7)
+    session_cookie_name: str = "renderly_session"
+    session_ttl_days: int = 7
+    cookie_secure: bool = True  # set false only for local HTTP dev
+    allow_stub_user: bool = False  # dev-only fallback identity (never in prod)
+    frontend_base_url: str = "http://localhost:3000"
+    email_provider: str = "console"  # console | smtp
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "Renderly <no-reply@renderly.local>"
+    smtp_use_tls: bool = True
+
     # Development stub user. Real authentication arrives in Stage 7
     # (see docs/adr/0003-auth-deferred-user-ownership.md). This value is
     # only used to seed/check the local dev user in later stages.

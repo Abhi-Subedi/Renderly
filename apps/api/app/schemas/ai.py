@@ -17,6 +17,7 @@ class SceneAssistantRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=500)
     current_config: SceneConfig
     messages: list[ConversationMessage] = Field(default_factory=list, max_length=20)
+    model_id: UUID | None = None  # persisted to proposal history when given
 
 
 class SceneChange(BaseModel):
