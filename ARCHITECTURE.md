@@ -101,6 +101,21 @@ from children (`completed` | `partially_completed` | `failed` |
 `cancelled` | `running` | `queued`). Regeneration = a new single-angle
 batch with the original batch config.
 
+Stage 6 AI: `POST /ai/scene-assistant` sends prompt + current config +
+conversation history to a backend-only LLM provider (OpenAI-compatible,
+or deterministic `fake` for local dev); output is a partial SceneConfig
+that is normalized/clamped and validated before the UI shows a diff for
+approval — the model never generates code or geometry. `POST
+/ai/backgrounds` (Celery `preparation` queue) generates a backdrop image
+stored via the storage abstraction; applying it sets
+`background.type="image"` + `image_id`. Renders composite that image on
+an unlit camera-facing backdrop plane behind the real model (geometry,
+materials, and shadows stay Blender-rendered; shadow/perspective match
+is best-effort and documented in the UI). Provider credentials live in
+backend env (`OPENAI_API_KEY`, `AI_PROVIDER`); with no provider
+configured the endpoints return 503. The deterministic `fake` provider
+is a local-dev/test stand-in, not a real model.
+
 Health endpoints (no URLs/secrets in payloads):
 
 - `GET /api/v1/health` — aggregate `{status, app, checks{database, redis}}`; 200 / 503.

@@ -126,6 +126,6 @@ npm run build
 - [x] Stage 3 — Automatic scene preparation (shared SceneConfig, auto framing, orientation, lighting/background controls)
 - [x] Stage 4 — Blender rendering engine (real headless Blender renders, Eevee default)
 - [x] Stage 5 — Presets & multi-angle generation (6 presets, batch renders, ZIP download)
-- [ ] Stage 6 — AI scene assistant & AI backgrounds
+- [x] Stage 6 — AI scene assistant & AI backgrounds (structured proposals, approval flow, composited backdrops)
 - [ ] Stage 7 — Projects, history, real authentication
 - [ ] Stage 8 — Testing hardening & deployment
